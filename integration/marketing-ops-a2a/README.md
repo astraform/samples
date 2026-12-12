@@ -327,8 +327,13 @@ run before output or Catalog/launch writes. There is no transport bridge, manual
 field insertion or silent mode removal. The SDK supports these fields; matching
 platform behavior and rebuilt image/archive delivery require separate verification.
 
-The helper prints a JSON document containing the actual launch request,
-Catalog identity and launch result. Defaults can be changed with
+On acceptance, the launcher in this checkout prints only the Catalog agent and
+revision IDs, `launch.requestId` and `launch.runId`. With `--output DIRECTORY`,
+the full launch request and response stay in that directory alongside the
+scenario. Keep those files private. If the launch response is uncertain, retain
+the request ID and avoid launching again.
+
+Defaults can be changed with
 `ASTRAFORM_API_BASE` (legacy development default `http://localhost:8384`;
 set `http://localhost:8084` for the bundle as shown above),
 `CUSTOMER_MODEL_BINDING_KEY`, `MARKETING_DOMAIN_BINDING_KEY`,

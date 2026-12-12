@@ -85,8 +85,8 @@ class MarketingCustomerLauncherTest(unittest.TestCase):
         self.receipt_only_sample.write_text(json.dumps(receipt_only))
         self.enterContext(patch.dict(os.environ, {"ASTRAFORM_API_BASE": "http://platform:8084",
             "MARKETING_SAMPLE_FILE": str(DIRECTORY / "sample-configuration.json")}))
-        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        self.stdout = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         self.evidence = launcher.evidence
 
     def catalog(self):
@@ -118,30 +118,71 @@ class MarketingCustomerLauncherTest(unittest.TestCase):
         self.assertEqual(before, {file.name: file.read_bytes() for file in self.output.iterdir()})
         self.assertFalse((self.output / "launch.json").exists())
 
+    def test_uncertain_launch_without_output_retains_request_id_and_omits_instruction(self):
+        journeys = MagicMock()
+        journeys.launch_agent_journey.side_effect = ReadTimeoutError(None, "/launch", "response unknown")
+        with patch.dict(os.environ, {"MARKETING_SAMPLE_FILE": str(self.receipt_only_sample)}), \
+                patch.object(launcher, "AgentCatalogApi", return_value=self.catalog()), \
+                patch.object(launcher, "AgentJourneysApi", return_value=journeys):
+            with self.assertRaises(ReadTimeoutError):
+                launcher.main([])
+        request = journeys.launch_agent_journey.call_args.args[0]
+        self.assertIn(str(request.request_id), self.stderr.getvalue())
+        self.assertNotIn(request.instruction, self.stdout.getvalue() + self.stderr.getvalue())
+
     def test_launch_once_then_wait_inspects_the_accepted_run_and_saves_manifest(self):
         self.enterContext(patch.dict(os.environ, {"MARKETING_SAMPLE_FILE": str(self.receipt_only_sample)}))
         catalog = self.catalog()
         journeys = MagicMock()
-        accepted = {"runId": "run-1"}
+        accepted = {"runId": "run-1", "displayName": "Private campaign owner"}
         journeys.launch_agent_journey.return_value = document(accepted)
-        # The committed evidence helper owns saving/inspection, not journey launch.
-        evidence = SimpleNamespace(save=self.evidence.save, inspect_run=MagicMock(return_value=0))
-        with patch.object(launcher, "AgentCatalogApi", return_value=catalog), patch.object(launcher, "AgentJourneysApi", return_value=journeys), patch.object(launcher, "evidence", evidence):
+        condition = {"pointer": "/campaign/id", "oneOf": ["private-campaign"]}
+        goal = {"status": "ACHIEVED", "achievementEvidence": {
+            "matchedConditions": [condition], "receiptDigest": "private-receipt"}}
+        run = {"runId": accepted["runId"], "status": "COMPLETED", "metadata": {
+            "nativeProgress": {"goal": goal, "stopReason": "GOAL_ACHIEVED"}}}
+        ledger = {"events": [{"eventId": "private-campaign-event"}]}
+        reads = MagicMock()
+        reads.get_simulation_run.side_effect = [
+            document({"runId": accepted["runId"], "status": "RUNNING"}), document(run)]
+        reads.inspect_simulation_run_ledger.return_value = document(ledger)
+        reads.get_simulation_run_evidence_export_readiness_with_http_info.return_value = SimpleNamespace(status_code=204)
+        reads.export_simulation_run_evidence.return_value = b"completed-campaign-export"
+        with patch.object(launcher, "AgentCatalogApi", return_value=catalog), \
+                patch.object(launcher, "AgentJourneysApi", return_value=journeys), \
+                patch.object(self.evidence, "SimulationRunsApi", return_value=reads), \
+                patch.object(self.evidence.time, "sleep"):
             self.assertEqual(0, launcher.main(["--output", str(self.output), "--wait"]))
         journeys.launch_agent_journey.assert_called_once()
         request = journeys.launch_agent_journey.call_args.args[0]
         self.assertIsInstance(request, launcher.AgentJourneyLaunchRequest)
         with launcher.ApiClient() as client:
             self.assertEqual(client.sanitize_for_serialization(request), json.loads((self.output / "launch-request.json").read_text()))
-        self.assertEqual((accepted["runId"], self.output, True), evidence.inspect_run.call_args.args[2:5])
+        self.assertEqual(accepted["runId"], reads.get_simulation_run.call_args.args[0])
         manifest = json.loads((self.output / "manifest.json").read_text())
         self.assertEqual(accepted["runId"], manifest["runId"])
         self.assertEqual("http://platform:8084", manifest["apiBase"])
-        self.assertEqual(manifest["launchRequestId"], json.loads((self.output / "launch-request.json").read_text())["requestId"])
+        saved = json.loads((self.output / "launch-request.json").read_text())
+        self.assertEqual(manifest["launchRequestId"], saved["requestId"])
+        self.assertEqual(accepted, json.loads((self.output / "launch.json").read_text()))
+        self.assertEqual(run, json.loads((self.output / "run.json").read_text()))
+        self.assertEqual(ledger, json.loads((self.output / "ledger.json").read_text()))
+        self.assertEqual(b"completed-campaign-export", (self.output / "evidence.zip").read_bytes())
+        stdout = self.stdout.getvalue()
+        decoder = json.JSONDecoder()
+        launch, end = decoder.raw_decode(stdout)
+        summary, _ = decoder.raw_decode(stdout[end:].lstrip())
+        self.assertEqual({"requestId": manifest["launchRequestId"], "runId": manifest["runId"]},
+                         launch["launch"])
+        self.assertEqual({"runId": accepted["runId"], "status": "COMPLETED",
+                          "goal": {"status": "ACHIEVED"}, "stopReason": "GOAL_ACHIEVED"}, summary)
+        for detail in (saved["instruction"], accepted["displayName"], condition["pointer"],
+                       condition["oneOf"][0], "private-receipt", "private-campaign-event"):
+            self.assertNotIn(detail, stdout + self.stderr.getvalue())
 
     def test_inspect_failed_run_retries_only_reads_and_exports_original_outcome(self):
         reads = MagicMock()
-        run = {"runId": "run-1", "status": "FAILED", "metadata": {"nativeProgress": {"goal": {"status": "ABANDONED"}, "stopReason": "GOAL_ABANDONED"}}}
+        run = {"runId": "run-1", "status": "FAILED"}
         reads.get_simulation_run.side_effect = [ReadTimeoutError(None, "/run", "temporary"), document(run)]
         reads.inspect_simulation_run_ledger.return_value = document({"events": [{"eventId": "event-1"}]})
         reads.get_simulation_run_evidence_export_readiness_with_http_info.return_value = SimpleNamespace(status_code=204)
@@ -153,6 +194,8 @@ class MarketingCustomerLauncherTest(unittest.TestCase):
         launch.assert_not_called()
         self.assertEqual(run, json.loads((self.output / "run.json").read_text()))
         self.assertEqual(b"actual-failed-goal-export", (self.output / "evidence.zip").read_bytes())
+        summary, _ = json.JSONDecoder().raw_decode(self.stdout.getvalue().lstrip())
+        self.assertEqual({"runId": run["runId"], "status": "FAILED", "goal": None, "stopReason": None}, summary)
 
     def test_read_inspection_cannot_mix_another_deployment_or_run_output(self):
         self.output.mkdir()

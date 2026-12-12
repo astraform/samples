@@ -104,6 +104,9 @@ def launch(client, api, output):
     launch["domain"]["bindingKey"] = os.environ.get("MARKETING_DOMAIN_BINDING_KEY", launch["domain"]["bindingKey"])
     launch["partnerTargetAgentKey"] = os.environ.get("CREATIVE_AGENCY_TARGET_KEY", launch["partnerTargetAgentKey"])
     evidence.save(output, "launch-request.json", launch)
+    if output is None:
+        # Retain a recovery ID even if the launch response never arrives.
+        print(f"Launch request ID {launch['requestId']}", file=sys.stderr, flush=True)
     result = json.loads(AgentJourneysApi(client).launch_agent_journey(
         AgentJourneyLaunchRequest.from_dict(launch), _request_timeout=60.0).to_json())
     evidence.save(output, "launch.json", result)
@@ -112,7 +115,7 @@ def launch(client, api, output):
         "launchRequestId": launch["requestId"]})
     print(json.dumps({"catalogAgentId": definition["catalogAgentId"],
                       "catalogRevisionId": published["catalogRevisionId"],
-                      "launchRequest": launch, "launch": result}, indent=2))
+                      "launch": {"requestId": launch["requestId"], "runId": result["runId"]}}, indent=2))
 
     return result
 
@@ -151,9 +154,11 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except ApiException as error:
-        print(f"Astraform API/client failure: HTTP {error.status}: {error.reason}. "
+        print(f"Astraform API/client failure: HTTP {error.status}. "
               "Keep saved requests and inspect an accepted run; do not launch a replacement.", file=sys.stderr)
         raise SystemExit(1) from None
     except (TransportError, URLError, OSError, ValueError) as error:
-        print(f"Client failure: {error}. Keep saved requests and inspect the same accepted run.", file=sys.stderr)
+        # SDK validation and transport errors can include request data and URLs.
+        detail = str(error) if type(error) is ValueError else type(error).__name__
+        print(f"Client failure: {detail}. Keep saved requests and inspect the same accepted run.", file=sys.stderr)
         raise SystemExit(1) from None

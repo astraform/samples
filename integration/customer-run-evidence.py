@@ -65,9 +65,15 @@ def inspect_run(client, api, run_id, output, wait, timeout):
                               deadline, output, "ledger")
             save(output, "ledger.json", json.loads(ledger.to_json()))
             if terminal:
-                progress = run.get("metadata", {}).get("nativeProgress", {})
-                print(json.dumps({"runId": run_id, "status": run["status"],
-                                  "goal": progress.get("goal"), "stopReason": progress.get("stopReason")}, indent=2))
+                progress = (run.get("metadata") or {}).get("nativeProgress") or {}
+                # Keep matched conditions and other goal evidence in the saved records.
+                goal_status = (progress.get("goal") or {}).get("status")
+                print(json.dumps({
+                    "runId": run_id,
+                    "status": run["status"],
+                    "goal": {"status": goal_status} if goal_status is not None else None,
+                    "stopReason": progress.get("stopReason"),
+                }, indent=2))
                 try:
                     ready = read_api(lambda **kwargs: runs.get_simulation_run_evidence_export_readiness_with_http_info(
                         run_id, **kwargs), deadline, output, "export readiness").status_code == 204
