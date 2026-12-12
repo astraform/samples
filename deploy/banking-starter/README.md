@@ -1,10 +1,10 @@
 # Banking starter
 
-These instructions describe samples **v0.2.2**, targeting **Platform v0.4.0**,
+These instructions describe samples **v0.2.3**, targeting **Platform v0.4.0**,
 published **`ai.astraform:sdk-java:0.4.5`**, **`astraform-sdk==0.3.5`** and
 **contracts 1.2.3** where applicable. Use the manifest and pinned images from your selected archive.
 
-The v0.2.1 archives use the same SDKs, contracts and images. The v0.2.2 guide adds the procedure for connecting monthly banking to an existing marketing installation.
+The v0.2.3 launcher prints a shorter summary and keeps detailed requests and results in the directory you select with `--output`. If you use v0.2.1 or v0.2.2, keep that archive's image pins and follow its bundled guide. Older launchers can print full requests and results.
 
 For samples v0.2.0, follow the bundled instructions for Java SDK 0.4.4,
 Python SDK 0.3.4 and contracts 1.2.2.
@@ -17,9 +17,9 @@ Download the platform and one published starter archive, verify their checksums,
 
 | Variant | Archive | Behavior |
 | --- | --- | --- |
-| Python issued | `astraform-banking-starter-v0.2.2.tar.gz` | Explain an existing January statement using the Python bank. |
-| Java issued | `astraform-java-banking-issued-starter-v0.2.2.tar.gz` | The same enquiry using the Java bank. |
-| Java monthly | `astraform-java-banking-monthly-starter-v0.2.2.tar.gz` | Generate January–March statements through the Java native provider. |
+| Python issued | `astraform-banking-starter-v0.2.3.tar.gz` | Explain an existing January statement using the Python bank. |
+| Java issued | `astraform-java-banking-issued-starter-v0.2.3.tar.gz` | The same enquiry using the Java bank. |
+| Java monthly | `astraform-java-banking-monthly-starter-v0.2.3.tar.gz` | Generate January–March statements through the Java native provider. |
 
 The issued customer, Avery, has AUD 100 available and wants to understand the bank's explanation of the AUD 48 minimum, AUD 1,200 full balance and due date. Reading account records can inform the customer's questions; a lookup alone does not satisfy this request for advice. The model chooses its questions, lookups and clarifications. This enquiry does not make or schedule a payment, monitor a due date or generate another statement.
 
@@ -29,14 +29,14 @@ The monthly scenario starts on 15 January and retains participation through 2 Ap
 
 ## Download and extract
 
-Download your selected archive and matching checksum from the [samples v0.2.2 release](https://github.com/astraform/samples/releases/tag/v0.2.2). Keep them beside the separately extracted [Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
+Find v0.2.3 under [samples releases](https://github.com/astraform/samples/releases) and download your selected archive and its matching `.sha256` file. If they are unavailable, use the [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2) and their bundled instructions. Keep the starter beside the separately extracted [Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
 
 Set `archive` to the exact file you downloaded:
 
 ```sh
-archive=astraform-banking-starter-v0.2.2.tar.gz
-shasum -a 256 -c "$archive.sha256"
-tar -xzf "$archive"
+archive=astraform-banking-starter-v0.2.3.tar.gz
+shasum -a 256 -c "$archive.sha256" &&
+tar -xzf "$archive" &&
 cd "${archive%.tar.gz}"
 ```
 
@@ -109,7 +109,7 @@ The advice agent bounds the full upstream response, including reasoning, to 1 Mi
 
 ## Add Java monthly banking to an existing marketing installation
 
-This route supports the **Java monthly v0.2.2 archive** and the unchanged published **v0.2.1 archive** on a Platform v0.4.0 installation that already runs the marketing starter. Extract a new monthly-banking archive beside that platform and work from the new starter directory. Do not rerun either initializer, reinitialize the platform or reuse an already configured banking starter. The fixed `banking`, `banking-advice` and `banking-reference` binding names must not already be in use.
+Use this route with the **Java monthly v0.2.3 archive** on a Platform v0.4.0 installation that already runs the marketing starter. It also applies to the v0.2.2 and v0.2.1 Java monthly archives. Extract a new monthly-banking archive beside that platform and work from the new starter directory. Do not rerun either initializer, reinitialize the platform or reuse an already configured banking starter. The fixed `banking`, `banking-advice` and `banking-reference` binding names must not already be in use.
 
 Finish active simulations before changing Runtime connections. Keep the existing platform project, model files, marketing credentials, database/evidence volumes and saved run IDs. Adding these static connections requires one Runtime recreation; it is not live domain registration. After setup, both configured domains use the same platform SDK endpoint and dashboard.
 
@@ -316,7 +316,9 @@ The `advice` image includes `run-customer.py` and its shared SDK evidence observ
 
 The native SDK launcher seeds the isolated bank context, discovers the scoped tool, creates and publishes one customer, launches one Journey and waits for its evidence. It saves operation identities before writes. `runs/first-run/manifest.json` records the accepted run and Catalog IDs.
 
-The default observation wait is 8,220 seconds, allowing the issued scenario's two-hour admission window and additional time for accepted work and finalization. It does not extend a model deadline or the scenario wall-time bound; the monthly scenario still has its separate ten-minute bound. If the local wait expires, continue reading the accepted run:
+The default observation wait is 8,220 seconds, allowing the issued scenario's two-hour admission window and additional time for accepted work and finalization. It does not extend a model deadline or the scenario wall-time bound. The monthly scenario still has its separate ten-minute bound.
+
+If the local wait expires after launch, replace `RUN_ID` with `launch.runId` from the launch summary or `runId` from the saved manifest. Continue reading the same run.
 
 ```sh
 ./starter.sh run --rm customer --inspect RUN_ID --output /runs/first-run --wait --timeout 8220
@@ -342,13 +344,13 @@ Set `ASTRAFORM_API_BASE` to the platform's deployment origin without `/api`. Cho
 
 ## Read the result
 
-Saved under `runs/first-run/`:
+The launcher prints the Catalog IDs, `launch.requestId` and `launch.runId` after acceptance. When the run ends, the summary shows `runId`, `status`, `goal.status` and `stopReason`. If the platform supplies no goal status, `goal` is `null`. Check the files under `runs/first-run/` for details.
 
 - `manifest.json`: run and Catalog identities.
 - `run.json`: platform status, goal state and stopping reason.
 - `ledger.json`: up to 100 entries per ledger category for bounded inspection.
-- `evidence.zip`: exported simulation evidence, including exchanges and tool activity.
-- Request/result JSON files: the scenario and exact operations used.
+- `evidence.zip`: exported exchanges and tool activity once the export is ready.
+- `launch-request.json` and `launch.json`: the full launch request and accepted response.
 
 Check `status`, `metadata.nativeProgress.goal.status` and `metadata.nativeProgress.stopReason` in `run.json`. A completed run and achieved configured goal do not establish that the answer is correct. Inspect the actual customer messages, partner replies and MCP activity in the export. For monthly banking, also inspect statement periods, domain work and horizon coverage; a March receipt alone does not establish the earlier review or customer understanding.
 

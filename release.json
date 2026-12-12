@@ -1,62 +1,62 @@
 {
-  "version": "v0.2.2",
-  "publicationReady": true,
+  "version": "v0.2.3",
+  "publicationReady": false,
   "platformRelease": "v0.4.0",
   "starters": [
     {
       "name": "python-banking",
-      "packagingRevision": "46e1bfcc8360c72e900e12d508411eac7ed67fac",
-      "sourceRevision": "c0fb962bf31a025abc63afc02bc5cca087324ea1",
+      "packagingRevision": null,
+      "sourceRevision": null,
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
       "images": {
-        "banking": "ghcr.io/astraform/samples-banking-starter-bank@sha256:16c2fdd2730e767e14d20b737dcea2afa442e31ee1883d952d4f2565ef2221f7",
-        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:4e2c204082d12c9a4a6c8dc20630b5132e022791e42b0a18ead3cfada15891ce",
-        "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
+        "banking": null,
+        "advice": null,
+        "postgres": null
       },
-      "archiveSha256": "c49e85cb321ad64513005f2168b217d4b15655922396ce17490291f63dcfc336",
+      "archiveSha256": null,
       "bank": "python"
     },
     {
       "name": "java-banking",
-      "packagingRevision": "46e1bfcc8360c72e900e12d508411eac7ed67fac",
-      "sourceRevision": "c0fb962bf31a025abc63afc02bc5cca087324ea1",
+      "packagingRevision": null,
+      "sourceRevision": null,
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
       "images": {
-        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:781eb57ec65601cecc4df2aec03851cf1431333c9995b621debe3f8c7d602e66",
-        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:4e2c204082d12c9a4a6c8dc20630b5132e022791e42b0a18ead3cfada15891ce",
-        "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
+        "banking": null,
+        "advice": null,
+        "postgres": null
       },
-      "archiveSha256": "e7bf2b71b854123963ea002f88048f780d5bb0cea0601755488c0e2c4111e5e7",
+      "archiveSha256": null,
       "bank": "java"
     },
     {
       "name": "java-monthly-banking",
-      "packagingRevision": "46e1bfcc8360c72e900e12d508411eac7ed67fac",
-      "sourceRevision": "c0fb962bf31a025abc63afc02bc5cca087324ea1",
+      "packagingRevision": null,
+      "sourceRevision": null,
       "packager": "scripts/package-banking-starter.py",
       "scenario": "monthly",
       "images": {
-        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:781eb57ec65601cecc4df2aec03851cf1431333c9995b621debe3f8c7d602e66",
-        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:4e2c204082d12c9a4a6c8dc20630b5132e022791e42b0a18ead3cfada15891ce",
-        "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
+        "banking": null,
+        "advice": null,
+        "postgres": null
       },
-      "archiveSha256": "dfe83116cb9629ae60594df1e6fdf518a7db25af37708108023c13184e4b3074",
+      "archiveSha256": null,
       "bank": "java"
     },
     {
       "name": "scheduled-marketing",
-      "packagingRevision": "46e1bfcc8360c72e900e12d508411eac7ed67fac",
-      "sourceRevision": "c0fb962bf31a025abc63afc02bc5cca087324ea1",
+      "packagingRevision": null,
+      "sourceRevision": null,
       "packager": "scripts/package-marketing-starter.py",
       "scenario": "scheduled",
       "images": {
-        "domain": "ghcr.io/astraform/samples-marketing-ops-remote@sha256:233966e424bdaa71cfa7cae651345df55ab9aea2d4b47707de92cb7d24b08a27",
-        "agency": "ghcr.io/astraform/samples-marketing-ops-creative-agency@sha256:255693f43c8cb7c5b51f93c5d440462c9bd6819df71f7d972b3b66b81bfbea1b",
-        "tools": "ghcr.io/astraform/samples-banking-starter-advice@sha256:4e2c204082d12c9a4a6c8dc20630b5132e022791e42b0a18ead3cfada15891ce"
+        "domain": null,
+        "agency": null,
+        "tools": null
       },
-      "archiveSha256": "107a719b4e7dff6ee4806aae803bc18856ade5d4d34990cce5119ce4c6790139"
+      "archiveSha256": null
     }
   ]
 }

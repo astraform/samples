@@ -3,7 +3,26 @@
 All examples share one samples repository version. Platform and SDK releases are
 versioned separately. Detailed notes live under [docs/releases](docs/releases).
 
-## v0.2.2 — Unreleased
+## v0.2.3 — Unreleased
+
+- Show launch identifiers and a concise terminal summary in the banking and
+  marketing customer launchers. Use the saved run and ledger for detailed goal
+  evidence. Scripts that parsed full requests, responses or matched conditions
+  from terminal output should read the saved files instead.
+- Keep a launch request ID available when a response is uncertain. Banking
+  setup errors give an HTTP status and recovery guidance without printing the
+  bank response body.
+- Explain what each configured model can receive and how to share a redacted
+  result. Keep the same four scenarios, SDK versions and platform requirements.
+- Simplify banking reports and diagnostics. Retired Python Scenario Lab
+  operations omit the optional `details.migrationIssue` field. Use the error
+  code and HTTP status when handling failures.
+- Reduce packaged banking files by leaving build-time wheel archives out of
+  the runtime images and including only the scenario files the Java bank reads.
+
+See [v0.2.3 release notes](docs/releases/v0.2.3.md).
+
+## v0.2.2
 
 - Separate fresh-platform initialization from adding Java monthly banking to an
   existing marketing installation. Include the complete second-domain setup in

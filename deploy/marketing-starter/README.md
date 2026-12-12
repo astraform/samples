@@ -1,12 +1,13 @@
 # Marketing starter
 
-These instructions describe the samples **v0.2.2** scheduled-marketing starter,
-using published **`ai.astraform:sdk-java:0.4.5`**, **`astraform-sdk==0.3.5`** and
-**contracts 1.2.3**. Use the selected archive's compatibility manifest and pinned
-images. Download the archive and checksum from the [samples v0.2.2 release](https://github.com/astraform/samples/releases/tag/v0.2.2).
+These instructions describe the samples **v0.2.3** scheduled-marketing starter
+for **Platform v0.4.0**, using published **`ai.astraform:sdk-java:0.4.5`**,
+**`astraform-sdk==0.3.5`** and **contracts 1.2.3**. Use the selected archive's
+compatibility manifest and pinned images.
 
-The v0.2.1 archive uses the same SDKs, contracts and images. For v0.2.0,
-follow its bundled instructions for Java SDK 0.4.4, Python SDK 0.3.4 and contracts 1.2.2.
+The v0.2.3 launcher prints a shorter summary and keeps detailed requests and
+results in the directory you select with `--output`. Older launchers can print
+full requests and results. Follow the bundled instructions for your version.
 
 Run the Marketing Ops domain provider and its LLM Creative Agency from matching images,
 then launch a customer through the native Python SDK. The platform is a separate
@@ -62,6 +63,25 @@ inputs even when you run the containers locally.
 Anyone with a copy of `scenario.json` can read the example response conditions.
 Keep confidential approval rules and real client briefs out of that file.
 
+## Download and extract
+
+Find v0.2.3 under [samples releases](https://github.com/astraform/samples/releases).
+Download `astraform-marketing-scheduled-starter-v0.2.3.tar.gz` and its matching
+`.sha256` file. If they are unavailable, use the
+[v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2)
+and their bundled instructions. Keep the starter beside the separately extracted
+[Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
+
+From the download directory, verify the checksum before extracting the archive.
+On Linux, you can use `sha256sum -c` in place of `shasum -a 256 -c`.
+
+```sh
+archive=astraform-marketing-scheduled-starter-v0.2.3.tar.gz
+shasum -a 256 -c "$archive.sha256" &&
+tar -xzf "$archive" &&
+cd "${archive%.tar.gz}"
+```
+
 ## Initialize and run
 
 Use Docker Compose v2, Python 3.10+ for initialization, a fresh initialized
@@ -70,7 +90,7 @@ Docker engine. Gemini requires the partner API key; Ollama requires its existing
 model and host endpoint to be reachable from a container. Keep the evaluation
 on a trusted private network. This starter publishes no host ports.
 
-Verify the archive's SHA256 checksum before extraction. From its directory:
+From the extracted starter directory, run the initializer with the actual platform folder name.
 
 ```sh
 python3 init.py --platform ../astraform-platform-v0.4.0 --model gemini
@@ -86,9 +106,8 @@ No service or simulation starts during initialization.
 
 For a shared installation, initialize marketing first, then follow the
 [Java monthly banking second-domain procedure](https://astraform.ai/docs/starters/monthly-banking/#existing-platform).
-The v0.2.2 monthly-banking archive includes the complete procedure in its
-README. For unchanged v0.2.1 downloads, use the online procedure; their original
-README files are not updated retroactively. The procedure preserves this
+The v0.2.3 and v0.2.2 monthly-banking archives include the complete procedure
+in their README. For v0.2.1 downloads, use the online procedure. It preserves this
 starter's bindings, agency token, shared timeout budgets and saved platform runs.
 Do not rerun this initializer over an existing banking installation or delete
 its connections to bypass the refusal. This documented route adds monthly
@@ -114,16 +133,24 @@ registry. Platform v0.2.0/v0.3.0 cannot run these trusted-binding templates. A n
 one journey. The helper saves those operation identities before its first write.
 A response timeout never causes a replacement customer or launch.
 
-Resume inspection of the returned run, using the same API deployment:
+After acceptance, the launcher prints the Catalog IDs, `launch.requestId` and
+`launch.runId`. To resume inspection, replace `RUN_ID` with that run ID or
+`runId` from `runs/first/manifest.json`. Use the same API deployment.
 
 ```sh
 ./starter.sh run --rm customer --inspect RUN_ID --output /runs/first --wait
 ```
 
-Terminal results, ledger inspection and `evidence.zip` preserve failed goals as
-well as successful ones. The observer defaults to 1,500 seconds for the scenario's
-1,200-second wall limit; changing an observer timeout does not extend a simulation.
-`--inspect` performs only reads. Do not rerun a launch after an uncertain response.
+The final summary shows `runId`, `status`, `goal.status` and `stopReason`.
+If the platform supplies no goal status, `goal` is `null`. Under `runs/first/`,
+read `launch-request.json` and `launch.json` for the full request and accepted
+response. Review `run.json`, `ledger.json` and, once available, `evidence.zip`
+to assess the advice. A successful export can contain a failed or abandoned goal.
+
+The observer defaults to 1,500 seconds for the scenario's 1,200-second wall
+limit. Changing an observer timeout does not extend a simulation. `--inspect`
+performs only reads. If the launch response never arrives, keep `session.json`
+and `launch-request.json` for recovery. Do not launch a replacement.
 
 Keep `.env`, `private/`, `runs/`, terminal output and logs private. For support,
 share the versions, failed step and a redacted error. To discuss results,
