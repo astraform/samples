@@ -4,12 +4,10 @@
   "packId": "banking-policy-pack",
   "reportSchemaVersion": "customer_outcome_report.v1",
   "title": "Banking Customer Outcome Wind Tunnel",
-  "summary": "First E21 banking wedge: run synthetic banking customer cohorts through baseline and proposed policy or AI-workflow decisions, then produce a replay-linked outcome report.",
+  "summary": "Compare how current and proposed policies or AI workflows affect synthetic banking customers. Review the outcomes and follow the report links to replay the supporting evidence.",
   "sourceArtifacts": {
     "seededPersonaCatalog": "scenarios/demo/seeded-cohorts/banking-demo-agents.json",
-    "policyPresetCatalog": "java-spring-banking/src/main/resources/banking-scenario-lab/preset-catalog.json",
-    "operatorRunbook": "scenarios/demo/banking-scenario-lab/RUNBOOK.md",
-    "reportModel": "docs/architecture/customer-outcome-report-v1.md"
+    "policyPresetCatalog": "java-spring-banking/src/main/resources/banking-scenario-lab/preset-catalog.json"
   },
   "simulationDefaults": {
     "simulationHorizonDays": 30,
@@ -359,9 +357,5 @@
     "This manifest does not claim to predict real customer behavior.",
     "This manifest does not certify a production banking policy.",
     "This manifest does not replace legal, compliance, or model-risk review."
-  ],
-  "nextImplementationIssues": [
-    309,
-    310
   ]
 }
