@@ -3,15 +3,10 @@
 These instructions describe the samples **v0.2.2** scheduled-marketing starter,
 using published **`ai.astraform:sdk-java:0.4.5`**, **`astraform-sdk==0.3.5`** and
 **contracts 1.2.3**. Use the selected archive's compatibility manifest and pinned
-images. Download matching archives from the [samples v0.2.2 release](https://github.com/astraform/samples/releases/tag/v0.2.2) only after its assets are available; a source
-version or successful build does not publish or update those artifacts.
+images. Download the archive and checksum from the [samples v0.2.2 release](https://github.com/astraform/samples/releases/tag/v0.2.2).
 
-Published v0.2.1 archives retain the same SDKs, contracts and image digests.
-v0.2.2 updates packaged instructions without changing scenarios or services;
-the original v0.2.1 archive bytes remain unchanged.
-
-The historical published samples v0.2.0 archives retain Java SDK 0.4.4,
-Python SDK 0.3.4 and contracts 1.2.2. Their images and archives remain unchanged.
+The v0.2.1 archive uses the same SDKs, contracts and images. For v0.2.0,
+follow its bundled instructions for Java SDK 0.4.4, Python SDK 0.3.4 and contracts 1.2.2.
 
 Run the Marketing Ops domain provider and its LLM Creative Agency from matching images,
 then launch a customer through the native Python SDK. The platform is a separate
@@ -19,19 +14,14 @@ image bundle; customer and partner models are configured independently. The prov
 
 The authored templates require a platform implementing both
 `completionPolicy.requireCustomerFinish` and
-`completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`. The current source
-tools image targets **`astraform-sdk==0.3.5`**, which preserves both fields. The
-domain image must implement `marketing-ops.native-events.v4`; current provider
-source targets **`ai.astraform:sdk-java:0.4.5`** and published contracts **1.2.3**.
+`completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`. The Python SDK
+preserves both fields. The domain image must implement `marketing-ops.native-events.v4`.
 The supplied public archives already pin matching domain/tools images; running
 an unmodified archive requires no image build, host SDK installation or private
 source checkout. If you customize service source, dependencies or schemas,
 build and verify matching images from your reviewed source and registry locks.
-Use a supporting platform release, targeting v0.4.0 or later. Download the
-selected platform only after publication and verification. SDK publication does
-not add server behavior, and platform v0.3.0's strict FINISH support does not
-establish trusted-binding support. Source updates do not update existing images
-or archives.
+Use Platform v0.4.0 or a compatible later release. Platform v0.3.0 supports
+strict FINISH but lacks the trusted binding required by this starter.
 
 Public archives use anonymous digest-pinned images. Check `image-lock.json`,
 `release.env`, `starter-config.json` and the manifest for the selected images,
@@ -54,7 +44,23 @@ observations. The customer chooses whether to contact the agency, its message
 and unbound facts. A qualifying agency response and a later customer FINISH are
 both required; a received response alone does not establish advice quality.
 A custom scenario omitting trusted-binding mode retains legacy exact-match
-validation. There is no transport bridge or silent mode removal.
+validation.
+
+## Choose what the models can see
+
+Use fictional campaign details, names and review findings. Check the provider
+configured for each model before starting. A remote provider receives the model
+inputs even when you run the containers locally.
+
+- The customer model receives instructions, current state, observations and
+  recent conversation. These can include review findings and recalled history.
+- The agency model receives the latest customer request, observed facts,
+  recent exchanges and any selected scenario.
+- When semantic memory is enabled, the embedding model can receive excerpts
+  from the run and text used to search past events.
+
+Anyone with a copy of `scenario.json` can read the example response conditions.
+Keep confidential approval rules and real client briefs out of that file.
 
 ## Initialize and run
 
@@ -115,9 +121,14 @@ Resume inspection of the returned run, using the same API deployment:
 ```
 
 Terminal results, ledger inspection and `evidence.zip` preserve failed goals as
-well as successful ones. The observer defaults to1,500 seconds for the scenario's
+well as successful ones. The observer defaults to 1,500 seconds for the scenario's
 1,200-second wall limit; changing an observer timeout does not extend a simulation.
 `--inspect` performs only reads. Do not rerun a launch after an uncertain response.
+
+Keep `.env`, `private/`, `runs/`, terminal output and logs private. For support,
+share the versions, failed step and a redacted error. To discuss results,
+summarize the fictional campaign blocker, whether the agency addressed it
+and why the run stopped. Omit identifiers and raw messages.
 
 ## Scenario and provider configuration
 
@@ -132,7 +143,7 @@ the domain's 09:00 review publishes its own finding, and the customer chooses it
 actions. `--scenario current` starts at 09:00 with the review admitted at the
 current boundary. Both timing variants use the same customer goal and native
 domain provider. The scheduled horizon extends to 2026-01-16 10:00 UTC, while the current variant has a fixed
-boundary. These are evaluation bounds, not month/year capacity claims.
+boundary.
 
 The selected timing variant is recorded in `starter-config.json`, and its complete
 configuration is shipped as `scenario.json`. Compose selects that file through

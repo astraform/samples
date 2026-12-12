@@ -2,14 +2,12 @@
 
 These instructions describe samples **v0.2.2**, targeting **Platform v0.4.0**,
 published **`ai.astraform:sdk-java:0.4.5`**, **`astraform-sdk==0.3.5`** and
-**contracts 1.2.3** where applicable. Use the selected archive's manifest and
-pinned images; source version changes do not publish or update those artifacts.
+**contracts 1.2.3** where applicable. Use the manifest and pinned images from your selected archive.
 
-Published v0.2.1 archives retain the same SDKs, contracts and image digests; v0.2.2 updates packaged instructions without changing their scenarios or services. The original v0.2.1 archive bytes remain unchanged.
+The v0.2.1 archives use the same SDKs, contracts and images. The v0.2.2 guide adds the procedure for connecting monthly banking to an existing marketing installation.
 
-The historical published samples v0.2.0 archives retain Java SDK 0.4.4,
-Python SDK 0.3.4 and contracts 1.2.2. Follow their bundled instructions when
-using those unchanged images and archives.
+For samples v0.2.0, follow the bundled instructions for Java SDK 0.4.4,
+Python SDK 0.3.4 and contracts 1.2.2.
 
 Run a model-backed banking customer against a banking advice agent over A2A 1.0 JSON-RPC. The customer can read its own account through MCP; the advice agent reads the same partner-owned records through the banking API. Bank data lives in the starter's PostgreSQL database. Astraform stores simulation state and evidence separately. The bank is a domain provider; `remote-domain.v1` and its profile names identify its supported provider protocol.
 
@@ -31,7 +29,7 @@ The monthly scenario starts on 15 January and retains participation through 2 Ap
 
 ## Download and extract
 
-Download your selected archive and matching checksum from the [samples v0.2.2 release](https://github.com/astraform/samples/releases/tag/v0.2.2). Check that the version and its assets are available before following these version-specific instructions; changing source files does not publish them. Keep them beside the separately extracted [Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
+Download your selected archive and matching checksum from the [samples v0.2.2 release](https://github.com/astraform/samples/releases/tag/v0.2.2). Keep them beside the separately extracted [Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
 
 Set `archive` to the exact file you downloaded:
 
@@ -51,6 +49,16 @@ On Linux, `sha256sum -c` can replace `shasum -a 256 -c`. Keep `bundle-manifest.j
 - A separate partner-agent model choice. Gemini requires a key. Ollama requires the selected model to be installed and reachable from a container; on Linux, a loopback-only listener may be unreachable from the Docker bridge.
 
 The starter publishes no host ports. Partner services connect to the platform's private Docker network; the bank database stays on a separate private network. Use a trusted local/private environment.
+
+### Choose what the models can see
+
+Use synthetic accounts and statements. Check the provider configured for each model before starting. A remote provider receives the model inputs even when you run the containers locally.
+
+- The customer model receives the customer's instructions, current state, observations and recent conversation. These can include account lookups, replies and recalled history.
+- The advice model receives the customer's question, account records and statement details, including amounts and dates.
+- When semantic memory is enabled, the embedding model can receive excerpts from the run and text used to search past events.
+
+Anyone with a copy of `scenario.json` can read the example response conditions. Keep confidential decision rules out of that file.
 
 ## Connect and start
 
@@ -346,7 +354,9 @@ Check `status`, `metadata.nativeProgress.goal.status` and `metadata.nativeProgre
 
 Exit 0 means the SDK operation or evidence collection succeeded, including collection of a failed or abandoned goal. Exit 1 indicates a client/API error, 2 invalid arguments and 3 a local observation deadline. Real models can make different communication and tool choices; the launcher does not rewrite them.
 
-For service diagnosis, use `./starter.sh ps` and `./starter.sh logs --tail 100 bank advice`. Keep logs, `.env`, `private/` and customer evidence private. Healthy services do not establish model access: the advice agent's health endpoint does not call the model provider or check whether Ollama has the requested model. The simulation exercises the actual model, MCP and A2A path.
+For service diagnosis, use `./starter.sh ps` and `./starter.sh logs --tail 100 bank advice`. The advice agent's health endpoint does not call the model provider or check whether Ollama has the requested model. The simulation exercises the actual model, MCP and A2A path.
+
+Keep `.env`, `private/`, `runs/`, Java output, terminal output and logs private. For support, share the starter variant, versions, failed step and a redacted error. To discuss results, summarize whether the advice matches the synthetic statement and why the run stopped. Omit identifiers and raw messages.
 
 ## Stop and preserve data
 
