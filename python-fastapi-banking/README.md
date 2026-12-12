@@ -170,44 +170,29 @@ policy alone does not make the customer act.
 
 ## Scenario Lab clock migration boundary
 
-Astraform's native platform has no global clock runtime. New
-`CLOCK_DRIVEN_HYBRID` requests reject before creating local/Experiment run state,
-admitting work or starting workers. Clock-dependent mutating lifecycle controls
-reject before changing run state; legacy Scenario Lab execution rejects before
-creating output directories, resetting or activating agents. The local source
-physically removes the retired clock and dependent Runtime requests, generic
-raw HTTP helpers and obsolete worker dispatch. It contains no retired endpoint
-URL construction. Supported run/ledger/completion operations keep their native
-SDK owners; useful native Scenario Lab execution still requires restoration. Do not configure clock advance, replay,
-playback, rewind or host-agent activation endpoints to make those paths run.
-An SDK method's presence does not make execution supported.
+For a new issued-statement or monthly customer simulation, use the
+[shared banking guide](../banking-advice-agent/README.md). These scenarios run
+independently of Scenario Lab's retired clock controls.
 
-Pack/preset metadata and valid stored historical run/artifact reads and exports
-remain available. Terminal status/artifact reads retain stored results;
-nonterminal historical refresh can serve an existing stored artifact, otherwise
-it reports unavailability instead of querying a live clock or inventing a
-snapshot. Same-operation SDK reconciliation of already recorded completion also
-remains supported. This removal preserves captured results and does not rerun
-them. It is a migration qualification, not a statement that every Scenario Lab
-API is unavailable. Useful cadence, horizon, cohort, domain intervention and
-pause/resume/cancel/finalization semantics remain required native restoration
-work under #470 and the platform's existing run/evidence owners.
+New `CLOCK_DRIVEN_HYBRID` launches return HTTP 410
+(`scenario_lab_clock_execution_retired`) before creating a run or activating
+customers. Clock-dependent lifecycle actions also fail before changing the
+run. Retrying the request or changing the clock configuration cannot start it.
 
-The ordinary customer-simulation path continues to use generated SDK methods,
-the bank's manifest/prepare/work-window operations and Astraform-owned durable
-execution. Its issued/monthly capability requirements are described in the
-[shared banking guide](../banking-advice-agent/README.md); removing obsolete
-requests does not change those flows. Immutable released images and archives
-retain their recorded dependencies; rebuild from current source to use SDK 0.3.5.
+You can still list packs and presets, read historical runs and export stored
+results. For a nonterminal run, a refresh returns the stored artifact if one
+exists. Otherwise it reports that the artifact is unavailable. To reconcile
+an already recorded completion, use the same SDK operation and inputs.
+Reading a result does not rerun the scenario.
 
 ## Domain Shape
 
 - Domain ID: `banking-python`
 - Schema version: `banking-python.state.v1`
 - Policy Wind Tunnel pack: `banking-python-policy-pack`
-- Scorecards:
-  - `banking-python.hardship-customer-impact.v1`
-  - `banking-python.liquidity-buffer.v1`
+- Example scorecards in `GET /policy-wind-tunnel/pack` and policy exports:
+  - `banking.customer-impact.v1`
+  - `banking.evidence-readiness.v1`
 - Default port: `8092`
 
 ## Local Run without the bank database

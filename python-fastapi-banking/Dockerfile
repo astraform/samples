@@ -7,7 +7,9 @@ FROM python:3.12.11-slim@sha256:47ae396f09c1303b8653019811a8498470603d7ffefc29cb
 WORKDIR /build
 
 COPY --from=uv /uv /uvx /bin/
-COPY python-fastapi-banking ./python-fastapi-banking
+COPY python-fastapi-banking/pyproject.toml python-fastapi-banking/uv.lock python-fastapi-banking/README.md \
+     python-fastapi-banking/LICENSE python-fastapi-banking/NOTICE ./python-fastapi-banking/
+COPY python-fastapi-banking/src ./python-fastapi-banking/src
 
 RUN uv export \
         --locked \
@@ -44,9 +46,8 @@ ENV ASTRAFORM_PROVIDER_ARTIFACT_DIGEST_FILE=/opt/astraform/provider-artifact-dig
 
 WORKDIR /app
 
-COPY --from=builder /wheels /wheels
-
-RUN python -m pip install --no-cache-dir --no-index --find-links=/wheels \
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+    python -m pip install --no-cache-dir --no-index --find-links=/wheels \
         /wheels/banking_remote_domain_python-*.whl && \
     mkdir -p /opt/astraform && \
     python - <<'PY'
@@ -73,7 +74,6 @@ Path("/opt/astraform/provider-artifact-digest").write_text(
     encoding="utf-8",
 )
 PY
-RUN rm -rf /wheels
 
 COPY python-fastapi-banking/LICENSE python-fastapi-banking/NOTICE /usr/share/licenses/astraform-python-banking/
 

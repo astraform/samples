@@ -2579,10 +2579,10 @@ def require_canonical_launch_execution_mode(payload: dict[str, Any]) -> None:
         )
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Clock-driven Scenario Lab execution is unavailable: the platform clock API was retired. "
-        "Native event execution remains tracked under #470; no run or customer was created.",
+        "Clock-driven Scenario Lab execution is unavailable because the platform clock API was retired. "
+        "No run or customer was created.",
         operation="policy-wind-tunnel-run",
-        details={"executionMode": mode, "migrationIssue": "#470"},
+        details={"executionMode": mode},
     )
 
 
@@ -2663,9 +2663,9 @@ def control_policy_wind_tunnel_run(run_id: str, payload: dict[str, Any]) -> dict
             raise ProtocolError(
                 410, "scenario_lab_clock_execution_retired", "invalid_request",
                 "This Scenario Lab lifecycle action requires the retired platform clock. "
-                "Stored evidence remains readable; native lifecycle restoration is tracked under #470.",
+                "Stored evidence remains readable.",
                 operation="policy-wind-tunnel-lifecycle",
-                details={"runId": run_id, "action": normalized_action, "migrationIssue": "#470"},
+                details={"runId": run_id, "action": normalized_action},
             )
     if normalized_action in {"PAUSE", "RESUME", "SET_PLAYBACK_RATE", "FINALIZE"} and not clock_driven:
         raise ProtocolError(
@@ -2885,9 +2885,9 @@ def policy_wind_tunnel_bundle(run_id: str) -> dict[str, Any]:
         raise ProtocolError(
             503, "scenario_lab_stored_evidence_unavailable", "invalid_request",
             "Stored Scenario Lab evidence is unavailable. A live rebuild would require the retired "
-            "platform clock; native event restoration remains tracked under #470.",
+            "platform clock.",
             operation="policy-wind-tunnel-bundle",
-            details={"runId": run_id, "migrationIssue": "#470"},
+            details={"runId": run_id},
         )
     preset_id = run["presetId"]
     parameters = run["parameters"]
@@ -3476,10 +3476,9 @@ def start_clock_driven_policy_wind_tunnel_worker(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Clock-driven Scenario Lab workers cannot start after platform clock retirement. "
-        "Native event execution remains tracked under #470.",
+        "Clock-driven Scenario Lab workers cannot start after platform clock retirement.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -3490,10 +3489,9 @@ def start_clock_driven_policy_wind_tunnel_recovery(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Clock-driven Scenario Lab workers cannot start after platform clock retirement. "
-        "Native event execution remains tracked under #470.",
+        "Clock-driven Scenario Lab workers cannot start after platform clock retirement.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -3503,9 +3501,9 @@ def recover_existing_clock_driven_policy_wind_tunnel_run(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock execution was retired. Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab clock execution was retired.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -3516,9 +3514,9 @@ def execute_clock_driven_policy_wind_tunnel_run(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock execution was retired. Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab clock execution was retired.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -3576,10 +3574,9 @@ def start_clock_horizon_monitor(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Clock-driven Scenario Lab workers cannot start after platform clock retirement. "
-        "Native event execution remains tracked under #470.",
+        "Clock-driven Scenario Lab workers cannot start after platform clock retirement.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -3589,9 +3586,9 @@ def monitor_clock_driven_horizon(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock execution was retired. Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab clock execution was retired.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -3621,7 +3618,7 @@ def finalize_clock_driven_policy_wind_tunnel_run(
             "New Scenario Lab finalization requires native event execution; the platform clock was retired. "
             "An already-published finalization notification can still reconcile through the typed SDK.",
             operation="policy-wind-tunnel-lifecycle",
-            details={"runId": run_id, "migrationIssue": "#470"},
+            details={"runId": run_id},
         )
     if is_explicit_legacy_finalization_mode(initial_mode):
         finalize_legacy_clock_driven_policy_wind_tunnel_run(run_id)
@@ -3635,7 +3632,7 @@ def finalize_clock_driven_policy_wind_tunnel_run(
                 "Scenario Lab reconciliation requires an already-published finalization receipt; "
                 "retired execution cannot publish or resume a new operation.",
                 operation="policy-wind-tunnel-lifecycle",
-                details={"runId": run_id, "migrationIssue": "#470"},
+                details={"runId": run_id},
             )
         finalization_mode = (
             trim(receipt.get("finalizationMode"))
@@ -4973,7 +4970,7 @@ def notify_simulation_run_completed(payload: dict[str, Any]) -> bool:
     except Exception as exc:  # pragma: no cover - best-effort ledger closure
         append_policy_log(
             run_id,
-            "Completed run, but E24 simulation-run ledger closure was not confirmed: "
+            "The run completed, but simulation run ledger closure was not confirmed. "
             + (str(exc) or exc.__class__.__name__),
         )
         return False
@@ -5351,8 +5348,7 @@ def fetch_decision_opportunity_correlation_audit(
     except RuntimeError as unavailable:
         raise OpportunityCorrelationAuditUnavailableError(str(unavailable)) from unavailable
     raise OpportunityCorrelationAuditUnavailableError(
-        "The legacy Runtime opportunity correlation API was retired. "
-        "Native correlated evidence restoration remains tracked under #470."
+        "Opportunity correlation evidence is unavailable because the legacy Runtime API was retired."
     )
 
 
@@ -5582,7 +5578,7 @@ def clock_driven_policy_wind_tunnel_bundle(
         if partial_opportunity_evidence
         else "Rerun with an authorized Real LLM worker before using customer reactions or launch readiness as business evidence."
         if technical_validation_only
-        else "Review the E24 evidence export and domain scorecard before treating this as a launch decision."
+        else "Review the simulation run evidence export and domain scorecard before making a launch decision."
         if is_finalized
         else "Let the run reach its horizon or finalize when evidence is sufficient.",
     }
@@ -7980,7 +7976,7 @@ def enforce_real_llm_canary(parameters: dict[str, Any], agent_decision_mode: str
             400,
             "real_llm_canary_cohort_too_large",
             "invalid_request",
-            f"REAL_LLM canary runs are capped at {REAL_LLM_CANARY_MAX_CUSTOMERS} customers. Use Stub LLM for full-scale E27 proof.",
+            f"REAL_LLM canary runs are capped at {REAL_LLM_CANARY_MAX_CUSTOMERS} customers. Select a smaller cohort for this canary.",
             operation="policy-wind-tunnel-run",
         )
     if horizon_days > REAL_LLM_CANARY_MAX_HORIZON_DAYS:
@@ -8075,10 +8071,8 @@ def playback_rate_policy_max(parameters: dict[str, Any]) -> float:
 def simulator_max_playback_rate() -> float:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"migrationIssue": "#470"},
     )
 
 
@@ -8090,10 +8084,9 @@ def apply_hybrid_replay_contract(
 ) -> bool:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -8109,10 +8102,9 @@ def replay_claim_expected_run_ids(run_id: str, resume_source_phase: str | None) 
 def release_hybrid_replay_contract(run_id: str) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -8127,9 +8119,9 @@ def clear_hybrid_runtime_cohort(run_id: str) -> None:
 def start_simulator_clock_after_activation(run_id: str, playback_rate: float) -> bool:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock execution was retired. Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab clock execution was retired.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -8214,20 +8206,18 @@ def apply_playback_control_for_run(
 ) -> bool:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
 def clear_active_agents(run_id: str) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -8431,10 +8421,9 @@ def install_clock_driven_rate_change_plan(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -8708,10 +8697,9 @@ def activate_agent_chunk(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -8725,30 +8713,25 @@ def activate_pinned_cohort(
 ) -> None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-run",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
 def fetch_simulation_time_epoch_ms() -> int | None:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"migrationIssue": "#470"},
     )
 
 
 def fetch_simulator_replay_context() -> dict[str, Any]:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"migrationIssue": "#470"},
     )
 
 
@@ -9493,7 +9476,7 @@ def build_clock_driven_side_effect_ledger(
         {
             "effectId": "e24-evidence-spine-" + run_id,
             "effectType": "EVIDENCE_CAPTURE",
-            "operation": "E24 run ledger export",
+            "operation": "Simulation run ledger export",
             "status": "FINALIZED" if finalized else "CAPTURING",
             "evidenceRef": "simulationRunEvidencePack",
             "note": (
@@ -9942,10 +9925,9 @@ def build_clock_driven_domain_scores(
 def load_runtime_decision_audit(run_id: str | None = None, *, include_decisions: bool = True) -> dict[str, Any]:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -10140,10 +10122,9 @@ def finalized_runtime_decision_audit(run_id: str, parameters: dict[str, Any]) ->
 def wait_for_runtime_tick_drain(run_id: str | None = None) -> dict[str, Any]:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
@@ -10379,10 +10360,9 @@ def workspace_root() -> Path:
 def fetch_decision_opportunity_reconciliation(run_id: str) -> dict[str, Any]:
     raise ProtocolError(
         410, "scenario_lab_clock_execution_retired", "invalid_request",
-        "Legacy Scenario Lab clock/Runtime execution is unavailable: its platform APIs were retired. "
-        "Native event restoration remains tracked under #470.",
+        "Legacy Scenario Lab execution is unavailable because the clock and Runtime APIs were retired.",
         operation="policy-wind-tunnel-lifecycle",
-        details={"runId": run_id, "migrationIssue": "#470"},
+        details={"runId": run_id},
     )
 
 
