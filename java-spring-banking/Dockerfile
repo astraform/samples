@@ -6,7 +6,7 @@ COPY java-spring-banking/pom.xml ./java-spring-banking/pom.xml
 WORKDIR /app/java-spring-banking
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -ntp dependency:go-offline
-COPY java-spring-banking/src ./src
+COPY java-spring-banking/src/main ./src/main
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -ntp package -DskipTests -Dcyclonedx.skip=true \
  && cp target/java-spring-banking.jar /tmp/app.jar
@@ -15,7 +15,8 @@ FROM eclipse-temurin:21-jre-alpine@sha256:3f08b13888f595cc49edabea7250ba69499ba2
 WORKDIR /app
 
 COPY --from=build /tmp/app.jar app.jar
-COPY scenarios ./scenarios
+COPY scenarios/customer-outcome/banking-wind-tunnel/manifest.json ./scenarios/customer-outcome/banking-wind-tunnel/
+COPY scenarios/demo/seeded-cohorts/banking-demo-agents.json ./scenarios/demo/seeded-cohorts/
 
 EXPOSE 8094/tcp
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
