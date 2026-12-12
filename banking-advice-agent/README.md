@@ -518,11 +518,15 @@ BANKING_BACKEND_URL=http://localhost:8098 \
    `SimulationEventsApi.inspect_public_customer_mcp_capabilities` method.
 3. Create and publish the persona with generated `AgentCatalogApi` methods
    `create_agent_definition` and `publish_agent_definition`.
-4. Print the exact launch request, then call generated
-   `AgentJourneysApi.launch_agent_journey` once for that immutable revision and
-   print its IDs and accepted response. The script sends
-   no subsequent customer turns or domain operations. Keep stdout and errors as
-   the attempt's record; failures are not retried or repaired by the helper.
+4. Call `AgentJourneysApi.launch_agent_journey` once for that immutable
+   revision. The script sends no subsequent customer turns or domain operations.
+
+On acceptance, the launcher in this checkout prints only the Catalog agent and
+revision IDs, `launch.requestId` and `launch.runId`. To keep the full request and
+response, add `--output DIRECTORY` with a fresh, private directory. It contains
+the scenario and bank references, so keep it out of shared logs and source control.
+If the launch response is uncertain, retain the request ID and avoid launching
+again. When you have a run ID, [inspect that run](#inspect-the-outcome).
 
 `ASTRAFORM_API_BASE` retains a development default of `http://localhost:8484`.
 Set it explicitly to the released bundle origin, `http://localhost:8084`, as in

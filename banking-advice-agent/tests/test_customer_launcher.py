@@ -47,14 +47,30 @@ class CustomerLauncherTest(unittest.TestCase):
         self.addCleanup(environment.stop)
         self.stdout = io.StringIO()
         self.enterContext(contextlib.redirect_stdout(self.stdout))
-        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+
+    def test_bank_error_reports_status_without_customer_path_or_response(self):
+        url = "http://bank.example/contexts/private-context"
+        response = io.BytesIO(b'{"subject":"private-customer"}')
+        error = launcher.HTTPError(url, 422, 'private-reason', {}, response)
+        with patch.object(launcher, 'urlopen', side_effect=error), self.assertRaises(SystemExit) as failure:
+            launcher.bank_request("PUT", url, {})
+        message = str(failure.exception)
+        self.assertIn('422', message)
+        for value in ('private-context', 'private-customer', 'private-reason'):
+            self.assertNotIn(value, message)
+        self.assertTrue(response.closed)
 
     def test_inspection_retries_reads_and_exports_failed_goal_without_any_launch(self):
+        condition = {'pointer': '/bankingContext/subjectRef', 'oneOf': ['private-bank-customer']}
         run = {'runId': 'run-1', 'status': 'FAILED', 'metadata': {'nativeProgress': {
-            'goal': {'status': 'ABANDONED'}, 'stopReason': 'GOAL_ABANDONED'}}}
+            'goal': {'status': 'ABANDONED', 'lastExchangeDigest': 'private-exchange',
+                     'achievementEvidence': {'matchedConditions': [condition]}},
+            'stopReason': 'GOAL_ABANDONED'}}}
+        ledger = {'events': [{'eventId': 'private-bank-event'}]}
         reads = MagicMock()
         reads.get_simulation_run.side_effect = [ReadTimeoutError(None, '/run', 'slow'), document(run)]
-        reads.inspect_simulation_run_ledger.return_value = document({'events': [{'eventId': 'event-1'}]})
+        reads.inspect_simulation_run_ledger.return_value = document(ledger)
         reads.get_simulation_run_evidence_export_readiness_with_http_info.return_value = SimpleNamespace(status_code=204)
         reads.export_simulation_run_evidence.return_value = b'actual-export-bytes'
         with patch.object(launcher.evidence, 'SimulationRunsApi', return_value=reads), \
@@ -63,8 +79,14 @@ class CustomerLauncherTest(unittest.TestCase):
         self.assertEqual(0, code)  # A failed simulation goal is a recorded result, not a CLI failure.
         launch.assert_not_called()
         self.assertEqual(run, json.loads((self.output / 'run.json').read_text()))
+        self.assertEqual(ledger, json.loads((self.output / 'ledger.json').read_text()))
         self.assertEqual(b'actual-export-bytes', (self.output / 'evidence.zip').read_bytes())
-        self.assertIn('GOAL_ABANDONED', self.stdout.getvalue())
+        summary, _ = json.JSONDecoder().raw_decode(self.stdout.getvalue().lstrip())
+        self.assertEqual({'runId': run['runId'], 'status': 'FAILED',
+                          'goal': {'status': 'ABANDONED'}, 'stopReason': 'GOAL_ABANDONED'}, summary)
+        console = self.stdout.getvalue() + self.stderr.getvalue()
+        for detail in (condition['pointer'], condition['oneOf'][0], 'private-exchange', 'private-bank-event'):
+            self.assertNotIn(detail, console)
 
     def test_repeated_read_failures_stop_after_three_attempts(self):
         reads = MagicMock()
@@ -141,6 +163,7 @@ class CustomerLauncherTest(unittest.TestCase):
         bank.assert_called_once()
         journeys.launch_agent_journey.assert_called_once()
         self.assertEqual(saved, (self.output / 'launch-request.json').read_bytes())
+        self.assertNotIn(json.loads(saved)['toolContexts'][0]['contextRef'], self.stdout.getvalue())
 
     def test_invalid_finish_policy_stops_before_seed_or_catalog_writes(self):
         for value in (None, "true", "false", 1, 0, 1.0, [], {}, [True]):
@@ -215,6 +238,8 @@ class CustomerLauncherTest(unittest.TestCase):
         launch = prepared['launch']
         self.assertEqual([{'bindingKey': 'banking-scoped', 'contextRef': 'prepared/context',
                            'subjectRef': 'customer-z'}], launch['toolContexts'])
+        for key in ('contextRef', 'subjectRef'):
+            self.assertNotIn(launch['toolContexts'][0][key], self.stdout.getvalue())
         self.assertEqual('banking-native', launch['domain']['bindingKey'])
         self.assertEqual('banking-scoped', launch['domain']['toolContextBindingKey'])
         self.assertEqual('banking-adviser', launch['partnerTargetAgentKey'])
@@ -369,7 +394,7 @@ class JourneyLaunchTransportTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         self.stdout = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
 
     def supports_finish_policy(self):
         """Read the selected real SDK's serializer; never mock model capability."""
@@ -497,6 +522,24 @@ class JourneyLaunchTransportTest(unittest.TestCase):
             result = launcher.launch(client, host, output)
         self.assert_native_launch_body(requests, output, result)
         bank.assert_called_once()
+        self.assertEqual(result, json.loads((output / 'launch.json').read_text()))
+        manifest = json.loads((output / 'manifest.json').read_text())
+        self.assertEqual(result['runId'], manifest['runId'])
+        stdout = self.stdout.getvalue()
+        self.assertEqual({'requestId': manifest['launchRequestId'], 'runId': manifest['runId']},
+                         json.loads(stdout)['launch'])
+        self.assertNotIn(requests[0]['body']['toolContexts'][0]['contextRef'], stdout)
+        self.assertNotIn(result['displayName'], stdout)
+
+    def test_uncertain_launch_without_output_retains_request_id_and_omits_instruction(self):
+        journeys = MagicMock()
+        journeys.launch_agent_journey.side_effect = ReadTimeoutError(None, '/launch', 'response unknown')
+        with self.launch_inputs(), patch.object(launcher, 'AgentJourneysApi', return_value=journeys):
+            with self.assertRaises(ReadTimeoutError):
+                launcher.main([])
+        request = journeys.launch_agent_journey.call_args.args[0]
+        self.assertIn(str(request.request_id), self.stderr.getvalue())
+        self.assertNotIn(request.instruction, self.stdout.getvalue() + self.stderr.getvalue())
 
     def test_existing_generated_validation_is_retained_before_journey_http(self):
         with self.launch_inputs(invalid_budget=True) as (output, catalog, events, bank), \

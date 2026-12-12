@@ -41,7 +41,9 @@ def bank_request(method, url, body=None):
         with urlopen(Request(url, data=data, headers=headers, method=method), timeout=60) as response:
             return json.load(response)
     except HTTPError as error:
-        raise SystemExit(f"{method} {url}: HTTP {error.code}: {error.read().decode()}") from None
+        error.close()
+        raise SystemExit(f"Bank customer setup failed (HTTP {error.code}). "
+                         "Check the bank service and seed configuration before retrying.") from None
 
 
 def launch(client, api, output, prepare_only=False):
@@ -146,7 +148,6 @@ def launch(client, api, output, prepare_only=False):
         prepared = {"catalog": catalog, "launch": launch_request}
         evidence.save(output, "prepared-scenario.json", prepared)
         print(json.dumps({"preparedScenario": str(output / "prepared-scenario.json"),
-                          "contextRef": context, "subjectRef": subject,
                           "catalogOrJourneyWrites": 0}, indent=2))
         return prepared
 
@@ -166,7 +167,9 @@ def launch(client, api, output, prepare_only=False):
                            "catalogRevisionId": published["catalogRevisionId"],
                            "catalogDefinitionDigest": published["catalogDefinitionDigest"]})
     evidence.save(output, "launch-request.json", launch_request)
-    print(json.dumps({"launchRequest": launch_request}, indent=2), flush=True)
+    if output is None:
+        # Retain a recovery ID even if the launch response never arrives.
+        print(f"Launch request ID {launch_request['requestId']}", file=sys.stderr, flush=True)
     result = json.loads(AgentJourneysApi(client).launch_agent_journey(
         AgentJourneyLaunchRequest.from_dict(launch_request), _request_timeout=60.0).to_json())
     evidence.save(output, "launch.json", result)
@@ -176,7 +179,8 @@ def launch(client, api, output, prepare_only=False):
                                   "launchRequestId": launch_request["requestId"],
                                   "contextRef": context, "subjectRef": subject})
     print(json.dumps({"catalogAgentId": definition["catalogAgentId"],
-                      "catalogRevisionId": published["catalogRevisionId"], "launch": result}, indent=2))
+                      "catalogRevisionId": published["catalogRevisionId"],
+                      "launch": {"requestId": launch_request["requestId"], "runId": result["runId"]}}, indent=2))
     return result
 
 
@@ -222,9 +226,11 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except ApiException as error:
-        print(f"Astraform API/client failure: HTTP {error.status}: {error.reason}. "
+        print(f"Astraform API/client failure: HTTP {error.status}. "
               "Keep the saved requests; do not launch a replacement after an uncertain response.", file=sys.stderr)
         raise SystemExit(1) from None
     except (TransportError, URLError, OSError, ValueError) as error:
-        print(f"Client failure: {error}. Keep the saved requests and inspect an accepted run instead of relaunching.", file=sys.stderr)
+        # SDK validation and transport errors can include request data and URLs.
+        detail = str(error) if type(error) is ValueError else type(error).__name__
+        print(f"Client failure: {detail}. Keep the saved requests and inspect an accepted run instead of relaunching.", file=sys.stderr)
         raise SystemExit(1) from None

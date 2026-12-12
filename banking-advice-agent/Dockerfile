@@ -26,12 +26,11 @@ ENV PYTHONUNBUFFERED=1
 ENV BANKING_ADVICE_AGENT_URL=http://localhost:8099
 
 WORKDIR /app
-COPY --from=builder /wheels /wheels
-COPY --from=builder /build/requirements.lock /tmp/requirements.lock
-RUN python -m pip install \
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+    --mount=type=bind,from=builder,source=/build/requirements.lock,target=/tmp/requirements.lock \
+    python -m pip install \
         --no-cache-dir --no-index --find-links=/wheels \
         --require-hashes --requirement /tmp/requirements.lock && \
-    rm -rf /wheels /tmp/requirements.lock && \
     useradd --uid 10001 --create-home astraform
 
 COPY banking-advice-agent/app.py banking-advice-agent/run-customer.py ./
