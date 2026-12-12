@@ -82,7 +82,7 @@ def package(version, images, output, local_verification=False, source_revision=N
         required_platform or None,
         "Local compatibility records current source dependency targets: Java SDK 0.4.5, Python SDK 0.3.5 and contracts 1.2.3. Actual image contents require separate installed-package verification against the recorded image IDs. Python SDK 0.3.5 preserves explicit launch.domainId and native customer completion. The selected platform must implement each declared capability; publishing an SDK does not add platform behavior."
         if local_verification else
-        f"Declared compatibility requires Astraform Platform {platform_release}, Java SDK 0.4.5, Python SDK 0.3.5 and contracts 1.2.3. This dependency declaration is not proof of platform publication or availability. Verify the selected public platform release and the installed SDK packages in the pinned images before publication.")
+        f"Declared compatibility requires Astraform Platform {platform_release}, Java SDK 0.4.5, Python SDK 0.3.5 and contracts 1.2.3. Use the images in image-lock.json and check that your platform supports the capabilities in starter-config.json.")
 
 
 def main():

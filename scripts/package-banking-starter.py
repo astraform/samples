@@ -271,7 +271,7 @@ def package(version, images, output, local_verification=False, source_revision=N
                           if local_verification else
                           f"Declared compatibility requires Astraform Platform {platform_release}, Python SDK 0.3.5, contracts 1.2.3"
                           + (" and Java SDK 0.4.5" if bank == "java" else "")
-                          + ". This dependency declaration is not proof of platform publication or availability. Verify the selected public platform release and the installed SDK packages in the pinned images before publication.")
+                          + ". Use the images in image-lock.json and check that your platform supports the capabilities in starter-config.json.")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
