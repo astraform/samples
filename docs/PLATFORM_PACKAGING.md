@@ -7,17 +7,14 @@ build a domain provider or run a customer simulation.
 
 ## Platform installation
 
-The immutable baseline is the public
-[Astraform Platform v0.2.0 release](https://github.com/astraform/releases/releases/tag/v0.2.0),
-paired with the original Python starter v0.1.0. Strict customer-FINISH behavior
-uses the published
-[Astraform Platform v0.3.0 release](https://github.com/astraform/releases/releases/tag/v0.3.0).
-The current banking domain label and marketing trusted-fact binding additionally
-target platform v0.4.0 or later; obtain it only after publication and verification.
-The published SDKs preserve
-the fields; do not infer server support from their publication or the v0.3.0
-version alone. Download and verify the selected platform archive and checksum;
-do not follow the strict walkthrough against v0.2.0.
+Choose a [platform release](https://github.com/astraform/releases/releases)
+that supports the selected scenario. The original Python starter v0.1.0
+uses [platform v0.2.0](https://github.com/astraform/releases/releases/tag/v0.2.0).
+Strict customer FINISH requires v0.3.0 or later. The current banking domain
+label and marketing trusted-fact binding require at least
+[platform v0.4.0](https://github.com/astraform/releases/releases/tag/v0.4.0).
+Upgrading the SDK alone does not add these server capabilities.
+
 A delivered bundle contains image-only Compose deployment, locked image references,
 initialization tools and operating instructions. Follow its included README to
 verify the archive, initialize a Gemini or Ollama profile, configure your model
@@ -41,10 +38,8 @@ per-user authentication, high availability or a production certification.
 
 ## Choose a sample or use your existing agent
 
-- [Image-only Python banking starter](../deploy/banking-starter/README.md): a
-  prepared starter archive with a separate bank database, LLM banking partner
-  and one customer scenario, published in the shared samples v0.1.0 release.
-  That immutable archive retains its original scenario and completion behavior.
+- [Image-only Python banking starter](../deploy/banking-starter/README.md)
+  runs a separate bank database, an LLM banking partner and one customer scenario.
 - [Banking source guide](../banking-advice-agent/README.md): build the Java or
   Python bank and use the shared Banking Advice partner and SDK launcher.
 - [Marketing source guide](../integration/marketing-ops-a2a/README.md#native-customer-simulation):
@@ -71,10 +66,8 @@ import packages. See [source dependency setup](../README.md#sdk-development).
 Java 0.4.4/Python 0.3.4 preserve the native Boolean, including `false`, as well
 as `domainId` and `completionPolicy.requestFactBindingMode`; launchers
 reject older unsupported SDKs before writes. Strict stopping also needs the
-supporting platform implementation. Published platform v0.2.0 and existing
-sample images/archives retain their recorded behavior and versions. Build and
-verify new images from the updated source before packaging; changing a dependency
-pin does not update a published image or archive.
+supporting platform implementation. Check the versions in your starter's
+manifest before switching platform or SDK versions.
 
 ## Connect endpoints
 
@@ -155,9 +148,8 @@ A2A and MCP alone do not move your business data through simulated time. For a
 time-dependent scenario, implement the native domain provider contract. Astraform
 coordinates a logical boundary; your provider performs and records the business
 update and returns its receipt and next eligible boundary. The banking sample
-uses this for monthly statements. No global clock or Kafka tick broadcast is
-required. A decision opportunity lets the customer choose whether to act; it
-does not require a message on every boundary.
+uses this for monthly statements. The customer decides whether to act
+at each opportunity.
 
 ## Evaluate and adapt the result
 
@@ -181,49 +173,24 @@ against the Java SDK and conformance packages and does not require an SDK source
 checkout. It is distributed with samples source, without an additional Docker
 image, deployment archive or Maven Central template artifact.
 
-All samples use one repository release version. A shared release contains the
-source for every example and separate starter archives for the examples packaged
-for deployment. Adding a language or framework does not create another release
-stream, and downloading one starter does not install the others.
+Download a starter and its matching checksum from the
+[samples releases](https://github.com/astraform/samples/releases). Verify the
+checksum before extracting. Follow the README included with that version and
+keep the matching images, configuration and scripts together.
 
-The published first samples release, **v0.1.0**, includes a Python banking starter targeting
-platform **v0.2.0**, Python SDK **0.3.2** and contracts **1.2.0**. Java and marketing
-remain source examples in that release; they do not yet have starter archives.
-Published v0.2.0 covers Python-issued, Java-issued, Java-monthly and
-scheduled-marketing archives through the existing deterministic packagers.
-Their public mode takes `--platform-release v0.4.0`; the separate local mode
-still covers Java/Python issued/monthly and scheduled/current marketing,
-records `localVerificationOnly`, installed image IDs and payload hashes, and
-cannot be relabelled as a public package. Historical published bytes are unchanged. The historical v0.2.0 public-mode candidates use **platform v0.4.0**,
-Java 0.4.4/Python 0.3.4/contracts 1.2.2. New source packagers declare Java
-0.4.5/Python 0.3.5/contracts 1.2.3 and the new SDK installation names; use them
-only with new images containing those dependencies. Current source
-uses its domain-identity/trusted-binding server capabilities described
-in the selected guide. The existing packagers reject earlier releases when the
-selected scenario requires either new field, preserve completion/native-domain requirements and verify
-anonymous digest/architecture/source metadata. Public platform v0.2.0 does not
-supply strict stopping. Platform v0.3.0 is publicly available; samples v0.2.0
-is published with its recorded image digests and checksums. The committed
-`release.json` reproduces that immutable selection; prepare a new release
-selection after rebuilding and verifying sample images with the published SDKs.
-See the [banking guide](../deploy/banking-starter/README.md#java-and-monthly-banking)
-and [marketing guide](../deploy/marketing-starter/README.md). Provider callbacks
-and Python customer launch/export are distinct verification paths. Older 0.3.2
-customer images cannot launch explicit strict templates; regenerate images and
-archives under their existing owners. The packaged Python launcher does not
-certify a Java customer client.
+| Samples | Platform baseline | Java SDK | Python SDK | Contracts |
+| --- | --- | --- | --- | --- |
+| v0.2.1 through v0.2.3 | v0.4.0 | 0.4.5 | 0.3.5 | 1.2.3 |
+| v0.2.0 | v0.4.0 | 0.4.4 | 0.3.4 | 1.2.2 |
+| v0.1.0 | v0.2.0 | 0.4.2 (source only) | 0.3.2 | 1.2.0 |
 
-Download published starters from the [samples release list](https://github.com/astraform/samples/releases).
-The platform and SDKs are versioned independently; platform bundles are on the
-separate [platform release list](https://github.com/astraform/releases/releases).
+The v0.1.0 starter covers Python banking. From v0.2.0, choose from
+[Python issued, Java issued or Java monthly banking](../deploy/banking-starter/README.md#choose-a-banking-scenario)
+and [scheduled marketing](../deploy/marketing-starter/README.md). Install only
+the starters you need. Platform bundles are distributed separately.
 
 All Astraform-authored examples, configuration and documentation in this
 repository use [Apache License 2.0](../LICENSE); see [NOTICE](../NOTICE). The
 standalone Python images and starter retain component license copies. This
 grant excludes Astraform platform software and its private source. Third-party
 dependencies retain their own terms.
-
-Maintainers preparing archives and images should use the separate
-[publication instructions](PUBLICATION_CHECKLIST.md). The partner setup above
-requires released platform artifacts, public SDK packages and the selected
-sample services, not a private platform build or an internal proof script.
