@@ -37,7 +37,7 @@ def starter_configuration():
     return configuration
 
 
-def initialize(platform, model):
+def initialize(platform, model=None):
     platform = platform.resolve()
     if (ROOT / ".env").exists():
         raise ValueError("Starter is already initialized; existing credentials and connections were preserved")
@@ -50,6 +50,11 @@ def initialize(platform, model):
     project = settings.get("COMPOSE_PROJECT_NAME", "")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project):
         raise ValueError("Platform .env has no valid initialized Compose project name")
+    customer_profile = settings.get("ASTRAFORM_MODEL_PROFILE")
+    if model is None:
+        model = customer_profile
+    if model not in ("gemini", "ollama"):
+        raise ValueError("Cannot select a partner profile from platform .env. Specify --model gemini or --model ollama")
     runtime = platform / "private/runtime.properties"
     existing = runtime.read_text()
     active = [line.strip() for line in existing.splitlines()
@@ -69,8 +74,8 @@ def initialize(platform, model):
     partner = profile_path.read_text()
     profile = env(profile_path)
     partner_timeout = float(profile.get("BANKING_LLM_TIMEOUT_SECONDS", "120"))
-    if not 1 <= partner_timeout <= 900:
-        raise ValueError("BANKING_LLM_TIMEOUT_SECONDS must be between 1 and 900")
+    if not 1 <= partner_timeout <= 840:
+        raise ValueError("BANKING_LLM_TIMEOUT_SECONDS must be between 1 and 840 to leave 60s within the 900s A2A limit")
     # Reserve time for the bank read and A2A response around the model deadline.
     timeout = f"{math.ceil(partner_timeout) + 60}s"
     name = "astraform-bank-" + secrets.token_hex(5)
@@ -125,8 +130,10 @@ def initialize(platform, model):
     # Preserve the file inode because a running Runtime may already bind-mount it.
     with runtime.open("a", encoding="utf-8") as file:
         file.write(bindings)
-    print("Initialized " + name + ". Saved the previous Runtime connections in private/.")
+    print(f"Initialized {name} with the {model} partner profile. Saved the previous Runtime connections in private/.")
     print("Configure private/partner.env, then follow README.md to start the bank and recreate Runtime.")
+    if monthly and "ollama" in (customer_profile, model):
+        print("For slow Ollama calls, review scenario.json before launch. Consider maxWallTimeMs=7200000 and --timeout 8220.")
     if configuration["requiresUnreleasedPlatform"]:
         print("This local starter requires the unreleased customer-FINISH Experiment/API fix; public v0.2.0 is not compatible.")
     print("No services were started and no simulation was launched.")
@@ -160,7 +167,8 @@ if __name__ == "__main__":
             sys.exit(1)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", type=Path, required=True, help="Extracted, initialized Astraform bundle")
-    parser.add_argument("--model", choices=("gemini", "ollama"), required=True, help="Partner-agent model profile")
+    parser.add_argument("--model", choices=("gemini", "ollama"),
+                        help="Partner profile (defaults to ASTRAFORM_MODEL_PROFILE in the platform .env)")
     args = parser.parse_args()
     try:
         initialize(args.platform, args.model)

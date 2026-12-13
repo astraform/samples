@@ -46,7 +46,7 @@ On Linux, `sha256sum -c` can replace `shasum -a 256 -c`. Keep `bundle-manifest.j
 
 - An extracted Platform v0.4.0 bundle, initialized for Gemini or Ollama, with its customer model configured.
 - Docker Engine/Desktop with Compose v2, Python 3.10+ for initialization, and the platform bundle's stated resources and image-store requirements. Run both bundles on the same Docker engine.
-- A separate partner-agent model choice. Gemini requires a key. Ollama requires the selected model to be installed and reachable from a container; on Linux, a loopback-only listener may be unreachable from the Docker bridge.
+- A partner model. Gemini requires a key. Ollama requires the selected model to be installed and reachable from a container. On Linux, a loopback-only listener may be unreachable from the Docker bridge.
 
 The starter publishes no host ports. Partner services connect to the platform's private Docker network; the bank database stays on a separate private network. Use a trusted local/private environment.
 
@@ -65,23 +65,29 @@ Anyone with a copy of `scenario.json` can read the example response conditions. 
 For a fresh platform connection map, initialize from the extracted starter directory. To add Java monthly banking to an existing marketing installation, skip this initializer and use [the complete second-domain procedure below](#add-java-monthly-banking-to-an-existing-marketing-installation).
 
 ```sh
-python3 init.py --platform ../astraform-platform-v0.4.0 --model gemini
+python3 init.py --platform ../astraform-platform-v0.4.0
 ```
 
-Use the actual platform folder name. `--model ollama` selects the partner's local-model template instead. Initialization writes `.env` and `private/partner.env`, creates `runs/`, backs up the platform Runtime connection file and appends the starter's MCP/A2A bindings and, for monthly banking, its native-domain binding. It starts no services or simulations. Existing banking bindings, request/poll timeouts or an already initialized starter are refused. Do not remove those checks or erase existing configuration; use the second-domain procedure for its supported monthly-on-marketing case.
+Use the actual platform folder name. By default the starter selects its own template matching `ASTRAFORM_MODEL_PROFILE` in the platform's `.env`. It does not copy customer credentials or custom model settings. Add `--model gemini` or `--model ollama` to override the partner profile, or if the platform has no recognized profile or an older starter requires the option.
 
-Set `BANKING_LLM_API_KEY` in `private/partner.env` for Gemini. Values must be unquoted single lines. Customer model settings remain in the platform's `private/model.env`: the customer and partner are separate agents and may use different providers.
+Initialization writes `.env` and `private/partner.env`, creates `runs/`, backs up the platform Runtime connection file and appends the starter's MCP/A2A bindings and, for monthly banking, its native-domain binding. It starts no services or simulations. Existing banking bindings, request/poll timeouts or an already initialized starter are refused. Use the second-domain procedure for the supported monthly-on-marketing case.
+
+In `private/partner.env`, keep the supplied `BANKING_LLM_MODEL` or enter a chat model ID of up to 512 characters available from your provider. Use unquoted single-line values. Set `BANKING_LLM_API_KEY` for Gemini. The advice agent needs an OpenAI-compatible Chat Completions endpoint that accepts `max_tokens` and the configured reasoning effort and returns a complete text answer.
+
+The customer uses `AI_CHAT_MODEL` in the platform's `private/model.env`. The two roles may use different providers. To use one chat model for both, select matching profiles and set both model IDs explicitly. Keep the scenario's `local-customer` binding and follow the platform guide for the customer's structured replies, memory embedding model and dimensions.
 
 | Partner setting | Gemini template | Ollama template |
 | --- | --- | --- |
-| Model | `gemini-3.6-flash` | `qwen3.5:4b` |
 | Reasoning | `BANKING_LLM_REASONING_EFFORT=high` | `BANKING_LLM_REASONING_EFFORT=high` (thinking enabled) |
 | Output ceiling | 32,768 tokens | 32,768 tokens |
 | Temperature | `1.0` | `1.0` |
-| Model deadline | 60 seconds | 60 seconds |
+| Model deadline | 60 seconds | 840 seconds |
+| A2A request and poll timeouts | 120 seconds each | 900 seconds each |
 | Model attempts | One, without automatic retries | One, without automatic retries |
 
-For Gemini on both sides, select `AI_CHAT_MODEL=gemini-3.6-flash` independently in the platform customer profile and retain the scenario's `local-customer` binding. For Ollama, install `qwen3.5:4b` on your existing server. The partner uses Ollama's OpenAI-compatible API, which cannot set context per request; configure that server/model for at least 65,536 context tokens so the input and output ceiling fit. See [Ollama context configuration](https://docs.ollama.com/api/openai-compatibility#setting-the-local-context-size). The platform's Ollama customer profile also enables thinking and uses a 65,536-token context and 32,768-token output ceiling. Customer memory additionally requires the embedding model and dimensions specified by the platform guide.
+For Ollama, install the model named by `BANKING_LLM_MODEL` on the server used by the partner. Use `ollama list` there to check the exact tag. The partner's OpenAI-compatible API cannot set context per request. [Configure the Ollama server](https://docs.ollama.com/api/openai-compatibility#setting-the-local-context-size) for at least 65,536 context tokens so the input and output ceiling fit. The platform's Ollama customer profile also enables thinking and uses a 65,536-token context and 32,768-token output ceiling.
+
+For a model or generation-setting change, finish existing runs first. Update `private/partner.env` and `BANKING_LLM_BINDING_REVISION`. Align the Runtime target's `simulation.event.runtime.a2a.targets.banking-advice.binding-revision` and check that both A2A timeouts cover the new budget. Recreate `advice` and `agent-runtime` and launch a fresh run. For customer-model changes, follow the platform guide, including its `AI_BINDING_REVISION` and memory-store requirements. Initialization does not rewrite an existing private profile.
 
 Start the platform using its included guide, then start the starter:
 
@@ -101,9 +107,7 @@ If Runtime was already running during initialization, recreate it to load the ne
 ./astraform.sh up -d --force-recreate --wait agent-runtime
 ```
 
-Initialization sets A2A request and poll budgets to the selected partner model deadline plus 60 seconds for bank reads and response handling: `120s` for either supplied template. These transport budgets do not extend the 60-second model deadline or retry model generation. The platform's separate root-event recovery budget handles durable A2A receipts; keep it distinct from model-event/provider retries. Scenario wall-time limits and the launcher's observation wait are separate again.
-
-For a model or generation-setting change, finish existing runs first. Update `private/partner.env` and `BANKING_LLM_BINDING_REVISION`, keep the Runtime target's `simulation.event.runtime.a2a.targets.banking-advice.binding-revision` aligned, then recreate `advice` and `agent-runtime` and launch a fresh run. For customer-model changes, follow the platform guide, including its `AI_BINDING_REVISION` and memory-store requirements. Initialization does not rewrite an existing private profile.
+Initialization reserves 60 seconds beyond the model deadline for bank reads and response handling. Both A2A timeouts must fit within the platform's 900-second limit, so a custom partner template can set `BANKING_LLM_TIMEOUT_SECONDS` up to 840. Those timeouts do not extend the model deadline or retry model generation. The platform's separate root-event recovery budget handles durable A2A receipts.
 
 The advice agent bounds the full upstream response, including reasoning, to 1 MiB and accepts a final answer of at most 4,096 characters. Truncated, oversized or late responses fail without repairing the answer, substituting advice or automatically retrying the model. Thinking and a successful transport response do not guarantee accurate advice or customer understanding; inspect the actual answer against bank records.
 
@@ -128,13 +132,13 @@ else
 fi
 ```
 
-The project value identifies the **platform**, not the marketing starter. The output should show the existing A2A request and poll budgets, followed by confirmation that no banking connections exist. Keep both shared budgets unchanged: the supplied marketing profile uses `150s`, which covers this starter's `120s` transport requirement. For customized settings, each shared budget must cover all connected agents; stop and review the configuration if either is missing or below 120 seconds. Do not append duplicate timeout keys or reduce a longer budget. The customer model deadline and durable A2A recovery settings remain unchanged.
+The project value identifies the **platform**. Check that no banking connections exist and that both shared A2A budgets cover every connected agent. The supplied Gemini bank requires `120s` and the Ollama bank requires `900s`. Check the template in your archive for older or custom profiles and allow 60 seconds beyond its model deadline. If either budget is missing or too short, stop and review the configuration before continuing. For example, a marketing installation with `150s` timeouts can add the Gemini bank but needs both timeouts increased to `900s` for the supplied Ollama bank. Edit existing keys in place and preserve longer budgets. Leave the customer model deadline and durable A2A recovery settings unchanged.
 
 ### 2. Prepare private banking configuration
 
 The following block generates a separate bank project and database password, joins the existing platform network, copies the selected partner profile and writes only a banking connection fragment. It refuses an existing starter or conflicting banking bindings before creating files. It does not change the platform yet.
 
-Keep `partner_model=gemini`, or select `ollama` to copy that supplied profile. Both templates use a 60-second model deadline. The input schema is read from the downloaded archive and escaped for the Java properties file; do not paste an unescaped JSON schema into that file.
+Set `partner_model` to `gemini` or `ollama` to copy the profile you checked above. The input schema is read from the downloaded archive and escaped for the Java properties file. Do not paste an unescaped JSON schema into that file.
 
 ```sh
 (
@@ -298,6 +302,8 @@ Issued banking permits four partner interactions, ten customer decisions, three 
 
 The issued bank seed and launch time must match. Extending its horizon alone does not enable monthly statement generation. The monthly archive supplies its own scenario, empty initial statements, native binding and `THROUGH_HORIZON` participation. It omits `requireCustomerFinish`, permits twenty customer decisions and has a ten-minute wall-time bound. Goal status and participation through the horizon are separate results; model failures and exhausted limits remain recorded outcomes.
 
+**Monthly banking with Ollama** can exhaust ten minutes during a single model call. If either role uses a slow local model, consider setting `launchRequestTemplate.completionPolicy.maxWallTimeMs` in the extracted `scenario.json` to `7200000` (two hours) before a fresh launch. Initialization leaves your scenario unchanged. The observation command below allows extra time for accepted work and finalization.
+
 The launcher creates a fresh bank context, discovers the actual MCP descriptor and pins its binding/schema identities. It binds access to `customer-a`; leave the corresponding placeholders in the scenario. The LLM does not select another customer identity or account. The partner reads the same scoped bank records through its own banking API. Use a separate new run directory for an intentional experiment, and change the scenario only before that launch.
 
 ### Compatibility
@@ -316,7 +322,7 @@ The `advice` image includes `run-customer.py` and its shared SDK evidence observ
 
 The native SDK launcher seeds the isolated bank context, discovers the scoped tool, creates and publishes one customer, launches one Journey and waits for its evidence. It saves operation identities before writes. `runs/first-run/manifest.json` records the accepted run and Catalog IDs.
 
-The default observation wait is 8,220 seconds, allowing the issued scenario's two-hour admission window and additional time for accepted work and finalization. It does not extend a model deadline or the scenario wall-time bound. The monthly scenario still has its separate ten-minute bound.
+The default observation wait is 8,220 seconds, allowing a two-hour admission window and additional time for accepted work and finalization. It does not extend a model deadline or the scenario wall-time bound.
 
 If the local wait expires after launch, replace `RUN_ID` with `launch.runId` from the launch summary or `runId` from the saved manifest. Continue reading the same run.
 
