@@ -144,7 +144,10 @@ In another terminal start the agency. JSON business responses are opt-in;
 legacy clients still receive plain text by default. The native customer's
 model remains independent of the agency's generation mode. First load the
 [agency provider configuration](../../marketing-ops-creative-agency/README.md#provider-profiles),
-including its required inbound token; LLM is the default generation mode.
+including its required inbound token. Run the profile commands from the samples
+repository root. Set `CREATIVE_AGENCY_LLM_MODEL` to the exact chat model ID
+available from your provider or keep the value from the selected template.
+The agency uses LLM generation by default.
 
 ```bash
 mvn -f marketing-ops-creative-agency/pom.xml -DskipTests package
@@ -160,32 +163,33 @@ configure its required partner token in both the agency and Astraform target.
 The customer uses the independent real-model binding below. For Gemini, use
 [the Gemini configuration](#gemini-model-selection).
 
-The complete local Ollama profile adds these agency settings to that configuration:
+The linked Ollama profile reads `CREATIVE_AGENCY_LLM_MODEL` from the starter
+template. Check the tag with `ollama list` and allow enough context for the
+input plus the output budget on that server. These are the other settings
+used by the standalone example.
 
 ```dotenv
-CREATIVE_AGENCY_LLM_MODEL=qwen3.5:4b
 CREATIVE_AGENCY_LLM_REASONING_EFFORT=high
+CREATIVE_AGENCY_LLM_TEMPERATURE=1.0
+CREATIVE_AGENCY_LLM_TOP_P=0.95
 CREATIVE_AGENCY_LLM_MAX_OUTPUT_TOKENS=32768
 CREATIVE_AGENCY_LLM_MAX_RESPONSE_BYTES=1048576
-CREATIVE_AGENCY_LLM_READ_TIMEOUT=60s
+CREATIVE_AGENCY_LLM_READ_TIMEOUT=840s
 CREATIVE_AGENCY_LLM_MAX_ATTEMPTS=1
-CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS=70
-CREATIVE_AGENCY_LLM_BINDING_REVISION=marketing-starter-qwen35-4b-thinking-v3
+CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS=870
+CREATIVE_AGENCY_LLM_BINDING_REVISION=agency-ollama-v1
 ```
 
-This profile enables thinking by default and includes its finite token and
-response budgets. The complete provider request has a 60-second deadline
-with one attempt; timeout is an error without a retry or fallback answer. Set
-Runtime A2A request and poll timeouts to `150s`, with the same target binding
-revision. This transport allowance does not extend model generation. Generic provider reasoning remains explicitly
-configured; intentional operator overrides remain available. Existing private
-profiles are preserved until explicitly updated; accepted runs keep their original
-model settings and outputs.
+Ollama gets one attempt with thinking enabled and an 840-second read timeout.
+The 870-second agency deadline also allows for connection and error handling.
+A timeout fails the attempt without a retry or fallback answer. Existing private
+profiles remain unchanged until you update them. Start a fresh run to use the
+new settings.
 
 ### Configure Astraform Runtime
 
 Initialize the extracted platform bundle for Gemini or Ollama and configure
-the customer model in `private/model.env`, following the bundle README. Its
+`AI_CHAT_MODEL` in `private/model.env`, following the bundle README. Its
 default customer binding key is `local-customer`. The customer's model, memory
 and timeout settings are independent of the creative agency's provider settings.
 
@@ -193,10 +197,11 @@ Add these connections to the bundle's `private/runtime.properties`, preserving
 any existing bindings. These examples reach sample services on the Docker host.
 On Linux, host services must listen on an interface reachable from Docker;
 replace `host.docker.internal` with a reachable private address where appropriate.
-The A2A request/poll budgets must cover the agency's outer deadline. The example
-below uses the Gemini target revision. Both local test profiles use `150s`
-for the transport budgets; for Ollama, select `marketing-starter-qwen35-4b-thinking-v3`
-for the target binding revision. The scenario's separate wall-time and interaction limits still apply.
+The example below uses Gemini. For Ollama, change both A2A timeouts
+(`request-timeout` and `poll-timeout`) to `900s` and set the creative agency
+target's `binding-revision` to the agency's `CREATIVE_AGENCY_LLM_BINDING_REVISION`
+(`agency-ollama-v1` in the standalone example). Use the actual revision from
+the running agency for either provider, including any custom model changes.
 
 ```properties
 simulation.event.runtime.domain.bindings.marketing-ops.base-url=http://host.docker.internal:18090
@@ -207,7 +212,7 @@ simulation.event.runtime.a2a.enabled=true
 simulation.event.runtime.a2a.request-timeout=150s
 simulation.event.runtime.a2a.poll-timeout=150s
 simulation.event.runtime.a2a.targets.creative-agency.base-url=http://host.docker.internal:18091
-simulation.event.runtime.a2a.targets.creative-agency.binding-revision=marketing-starter-gemini36-high-v2
+simulation.event.runtime.a2a.targets.creative-agency.binding-revision=agency-gemini-v1
 simulation.event.runtime.a2a.targets.creative-agency.allow-insecure-http=true
 ```
 
@@ -269,9 +274,16 @@ new runs; existing runs retain their accepted binding revisions and configuratio
 
 The marketing templates require `completionPolicy.requireCustomerFinish:true`
 and `completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`. **Astraform Python SDK 0.3.5** preserves both fields. Use it with a
-platform candidate implementing the mode; the SDK cannot supply coordinator
-behavior. From the sample repository root, install the published package in
-Python 3.12+:
+platform that supports these policies.
+
+For slower Ollama runs, the default 20-minute window may expire before the next
+customer decision. To allow two hours, copy the selected scenario, set
+`launchRequestTemplate.completionPolicy.maxWallTimeMs` to `7200000` and export
+`MARKETING_SAMPLE_FILE` with the path to that copy before launch. Add
+`--timeout 8220` to the command when using `--wait` for a longer run.
+
+From the sample repository root, install the published package in Python 3.12+
+and launch the customer.
 
 ```bash
 python3 -m venv .venv
@@ -362,26 +374,20 @@ shared marketing database.
 
 ### Gemini model selection
 
-For new Gemini runs, select `gemini-3.6-flash` independently in Astraform's
-customer profile and the Java creative agency. After loading the agency's
-endpoint and credentials, export:
+Use the [agency Gemini profile](../../marketing-ops-creative-agency/README.md#google-gemini-through-its-openai-compatibility-endpoint)
+from the samples repository root to configure the endpoint, key, model and
+generation settings. The agency requests high reasoning effort and up to
+16,384 output tokens via `max_completion_tokens`. Choose a model that supports
+these settings and structured replies. To use the same model for the customer,
+set `AI_CHAT_MODEL` in the platform's `private/model.env` to the agency's
+`CREATIVE_AGENCY_LLM_MODEL` value. Rotate `AI_BINDING_REVISION` when the
+customer model changes. For an agency model change, choose a new
+`CREATIVE_AGENCY_LLM_BINDING_REVISION`.
 
-```bash
-export CREATIVE_AGENCY_LLM_MODEL=gemini-3.6-flash
-export CREATIVE_AGENCY_LLM_BINDING_REVISION=marketing-starter-gemini36-high-v2
-export CREATIVE_AGENCY_LLM_REASONING_EFFORT=high
-export CREATIVE_AGENCY_LLM_TOKEN_LIMIT_PARAMETER=max-completion-tokens
-export CREATIVE_AGENCY_LLM_MAX_OUTPUT_TOKENS=16384
-export CREATIVE_AGENCY_LLM_READ_TIMEOUT=60s
-export CREATIVE_AGENCY_LLM_MAX_ATTEMPTS=1
-export CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS=70
-```
-
-Use the same revision in the Runtime A2A target binding. Restart the agency and Runtime before
-launching a new run. The [agency Gemini profile](../../marketing-ops-creative-agency/README.md#google-gemini-through-its-openai-compatibility-endpoint)
-contains the remaining endpoint and credential settings. The complete provider
-request has a 60-second deadline with one attempt inside the 70-second agency
-deadline; configure Runtime request and poll budgets to `150s`. The outer
+Use the agency revision in the Runtime A2A target binding. Restart the agency
+and Runtime before launching a new run. The complete provider request has a
+60-second deadline with one attempt inside the 70-second agency deadline.
+Configure Runtime request and poll budgets to `150s`. The outer
 transport budget does not extend model generation or enable retries. Banking
 and marketing retain independent token ceilings. Changing either model requires
 restarting its service and creating a fresh simulation; it does not change an
@@ -413,7 +419,7 @@ retired clock-runtime workflows are not supported launch instructions.
 
 ## Same-run evidence and local image-only starter
 
-The existing launcher accepts`--output DIRECTORY --wait` to save the create,
+The existing launcher accepts `--output DIRECTORY --wait` to save the create,
 publish and launch identities before their requests, then inspect the accepted
 run and export terminal evidence. A new launch requires an empty directory;
 a transport error never triggers automatic creation/publication/launch retries.
@@ -426,9 +432,9 @@ ASTRAFORM_API_BASE=http://localhost:8084 \
 ```
 
 `--inspect` is read-only. Status/ledger/export reads can retry bounded temporary
-transport errors against that same run. The observer's1,500-second default covers
-the configured1,200-second scenario limit with export time; it does not extend or
-cancel the run. Saved evidence keeps unsuccessful goals and original messages.
+transport errors against that same run. The observer waits up to 1,500 seconds
+by default. Changing `--timeout` changes only that wait. If it expires, inspect
+the same run again. Saved evidence keeps unsuccessful goals and original messages.
 Both customer launchers import the same
 [`customer-run-evidence.py`](../customer-run-evidence.py) utility for saved-run
 inspection/export through the SDK. Marketing does not import the banking

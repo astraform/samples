@@ -62,9 +62,9 @@ model context; only an actual tool result supplies them.
 The customer LLM runs in Astraform. For this Java banking scenario, the separate
 [banking advice agent](../banking-advice-agent/README.md#start-the-bank-and-partner)
 uses the same Python A2A implementation as the Python banking scenario, pointed
-at this Java backend. The supplied partner Gemini configuration selects
-`gemini-2.5-flash`; Astraform's v0.2.0 bundle separately configures its customer
-model. Configure `BANKING_LLM_*` on the partner process, not this bank service.
+at this Java backend. Configure `BANKING_LLM_MODEL` and the other `BANKING_LLM_*`
+settings on the advice agent. The customer uses `AI_CHAT_MODEL` in the platform's
+`private/model.env`. The Java bank service needs neither chat model setting.
 
 Start the separate bank database and backend:
 

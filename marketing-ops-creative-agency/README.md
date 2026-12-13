@@ -186,11 +186,23 @@ boundary without calling or paying for a model.
 
 ## Provider profiles
 
-These are deployment profiles for the same adapter, not separate product modes.
-Every LLM profile also requires a random `CREATIVE_AGENCY_A2A_TOKEN` of at least
-32 characters, as shown in the minimum configuration above.
+Choose one profile in a fresh shell. Every LLM profile requires a random
+`CREATIVE_AGENCY_A2A_TOKEN` of at least 32 characters. Run these examples from
+the samples repository root. The Gemini and Ollama examples read a suggested
+chat model ID from the starter templates. To use a different compatible model,
+set `CREATIVE_AGENCY_LLM_MODEL` to your provider's ID and give
+`CREATIVE_AGENCY_LLM_BINDING_REVISION` a new value. Check the model's structured
+output, reasoning and token settings against the [compatibility controls](#compatibility-controls).
+
+Astraform configures the customer independently with `AI_CHAT_MODEL` in
+`private/model.env`. To use the same model for both roles, select matching
+providers and set both IDs explicitly. Update `AI_BINDING_REVISION` for a
+changed customer model and follow the platform's memory configuration guide.
 
 ### OpenAI
+
+Replace the model ID below with one your account can use for Chat Completions
+with `max_completion_tokens` and JSON Schema output.
 
 ```bash
 export CREATIVE_AGENCY_GENERATION_MODE=llm
@@ -198,8 +210,8 @@ export CREATIVE_AGENCY_LLM_PROVIDER_ID=openai
 export CREATIVE_AGENCY_LLM_BASE_URL=https://api.openai.com/v1
 export CREATIVE_AGENCY_LLM_AUTH_TYPE=bearer
 export CREATIVE_AGENCY_LLM_API_KEY="$OPENAI_API_KEY"
-export CREATIVE_AGENCY_LLM_MODEL=gpt-5.6
-export CREATIVE_AGENCY_LLM_BINDING_REVISION=openai-gpt56-decisions-v1
+export CREATIVE_AGENCY_LLM_MODEL='<your OpenAI chat model ID>'
+export CREATIVE_AGENCY_LLM_BINDING_REVISION=agency-openai-v1
 export CREATIVE_AGENCY_LLM_TOKEN_LIMIT_PARAMETER=max-completion-tokens
 export CREATIVE_AGENCY_LLM_MAX_OUTPUT_TOKENS=4096
 ```
@@ -212,8 +224,8 @@ export CREATIVE_AGENCY_LLM_PROVIDER_ID=google-gemini
 export CREATIVE_AGENCY_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
 export CREATIVE_AGENCY_LLM_AUTH_TYPE=bearer
 export CREATIVE_AGENCY_LLM_API_KEY="$GEMINI_API_KEY"
-export CREATIVE_AGENCY_LLM_MODEL=gemini-3.6-flash
-export CREATIVE_AGENCY_LLM_BINDING_REVISION=marketing-starter-gemini36-high-v2
+export CREATIVE_AGENCY_LLM_MODEL="$(sed -n 's/^CREATIVE_AGENCY_LLM_MODEL=//p' deploy/marketing-starter/models/gemini.env.example)"
+export CREATIVE_AGENCY_LLM_BINDING_REVISION=agency-gemini-v1
 export CREATIVE_AGENCY_LLM_REASONING_EFFORT=high
 export CREATIVE_AGENCY_LLM_TOKEN_LIMIT_PARAMETER=max-completion-tokens
 export CREATIVE_AGENCY_LLM_MAX_OUTPUT_TOKENS=16384
@@ -228,15 +240,15 @@ inside the 70-second agency deadline. Set Runtime A2A request and poll budgets t
 `150s`, and use the same binding revision there. The outer transport budget does
 not extend model generation or enable an automatic retry. Use the complete selected
 provider profile: the Ollama settings below have a larger reasoning budget.
-The raw response-byte limit remains enforced locally. The customer model is configured
-independently in the platform's `private/model.env`; choose
-`AI_CHAT_MODEL=gemini-3.6-flash` there for Gemini on both roles. Existing private
-profiles, published images and accepted runs retain their original provenance;
-rebuild and verify a fresh candidate before adopting source changes.
+The raw response-byte limit remains enforced locally. For a model change,
+update the agency and Runtime target revisions together, restart both
+services and launch a fresh run. Existing private profiles, published images
+and accepted runs retain their original settings.
 
 ### Ollama on the same machine
 
-Pull the model before starting the sample.
+Use `ollama list` to check the available tags. After choosing the model below,
+run `ollama pull "$CREATIVE_AGENCY_LLM_MODEL"` if you need to install it.
 
 ```bash
 export CREATIVE_AGENCY_GENERATION_MODE=llm
@@ -244,27 +256,30 @@ export CREATIVE_AGENCY_LLM_PROVIDER_ID=ollama
 export CREATIVE_AGENCY_LLM_BASE_URL=http://localhost:11434/v1
 export CREATIVE_AGENCY_LLM_AUTH_TYPE=none
 unset CREATIVE_AGENCY_LLM_API_KEY
-export CREATIVE_AGENCY_LLM_MODEL=qwen3.5:4b
-export CREATIVE_AGENCY_LLM_BINDING_REVISION=marketing-starter-qwen35-4b-thinking-v3
+export CREATIVE_AGENCY_LLM_MODEL="$(sed -n 's/^CREATIVE_AGENCY_LLM_MODEL=//p' deploy/marketing-starter/models/ollama.env.example)"
+export CREATIVE_AGENCY_LLM_BINDING_REVISION=agency-ollama-v1
 export CREATIVE_AGENCY_LLM_TOKEN_LIMIT_PARAMETER=max-tokens
 export CREATIVE_AGENCY_LLM_REASONING_EFFORT=high
+export CREATIVE_AGENCY_LLM_TEMPERATURE=1.0
+export CREATIVE_AGENCY_LLM_TOP_P=0.95
 export CREATIVE_AGENCY_LLM_MAX_OUTPUT_TOKENS=32768
 export CREATIVE_AGENCY_LLM_MAX_RESPONSE_BYTES=1048576
-export CREATIVE_AGENCY_LLM_READ_TIMEOUT=60s
+export CREATIVE_AGENCY_LLM_READ_TIMEOUT=840s
 export CREATIVE_AGENCY_LLM_MAX_ATTEMPTS=1
-export CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS=70
+export CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS=870
 ```
 
-This complete local Qwen profile enables thinking through Ollama's OpenAI
-compatibility endpoint. Load all of its settings together: the 32,768-token
-ceiling includes reasoning and final content, the raw provider response is bounded
-to 1 MiB, and the provider request and complete response body have a
-60-second deadline with one attempt. A timeout fails without retrying or
-substituting an answer. The 70-second agency deadline leaves room for error
-handling. Set Runtime A2A request and poll budgets to `150s` with the same
-binding revision. The starter initializer does this for a fresh `--model ollama`
-installation. The longer A2A transport budget does not extend the model deadline. A model
-that cannot finish within 60 seconds fails; thinking remains enabled.
+This profile requests thinking through Ollama's OpenAI-compatible endpoint.
+Choose a model that supports `reasoning_effort=high`. Configure the server
+with enough context for the request, history and 32,768-token output ceiling.
+That ceiling includes reasoning and final content. The agency allows one
+attempt, up to 840 seconds to read the response and up to
+1 MiB of raw response data. A timeout fails without a retry or fallback answer.
+
+The agency's 870-second deadline leaves room for connection and error handling.
+Set both Runtime A2A request and poll timeouts to `900s` and use the agency's
+binding revision on the target. A fresh Ollama starter sets these automatically.
+The transport allowance does not extend the model deadline.
 
 An operator may explicitly select `reasoning_effort=none` when needed; change
 the binding revision and verify the resulting profile. Generic compatible
@@ -363,8 +378,6 @@ counts against the local rate limit. The complete provider timeout/retry budget
 must fit inside the outer A2A deadline or startup fails. Reads are bounded to
 900 seconds, output caps to 32,768 tokens, raw responses to 1 MiB, and outer A2A
 deadlines to 900 seconds. Final business-field size limits remain unchanged.
-The selected Ollama profile leaves headroom between its 60-second provider
-deadline and 70-second outer agency deadline, without automatic model retries.
 Customer goal wall limits remain independent.
 
 Official compatibility references:

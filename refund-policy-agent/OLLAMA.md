@@ -20,15 +20,17 @@ not install Ollama or download a model automatically. Inspect your installation:
 ollama list
 ```
 
-The examples and Compose default use `qwen3.5:4b`. If you choose this model
-and it is not installed, download it explicitly:
+Set `OLLAMA_MODEL` to the exact name and tag shown by `ollama list`. The
+[Compose overlay](compose.ollama.yaml) includes a suggested default. You can
+also choose any compatible model your server provides. Replace the example
+value below before running the command.
 
 ```bash
-ollama pull qwen3.5:4b
+export OLLAMA_MODEL='<your model name and tag>'
 ```
 
-This leaves existing models installed. You can select another installed model
-that supports the request options used here. We use the native
+If the model is missing, install it with `ollama pull "$OLLAMA_MODEL"`.
+Existing models remain installed. The sample uses Ollama's native
 [chat API](https://docs.ollama.com/api/chat) and
 [structured JSON output](https://docs.ollama.com/capabilities/structured-outputs).
 The JSON schema constrains the three field types; it supplies no correct
@@ -53,7 +55,7 @@ From this sample directory:
 
 ```bash
 REFUND_AGENT_MODE=ollama \
-OLLAMA_MODEL=qwen3.5:4b \
+OLLAMA_MODEL="${OLLAMA_MODEL:?Select a compatible chat model first}" \
 OLLAMA_BASE_URL=http://127.0.0.1:11434 \
 uv run --locked uvicorn app:create_app --factory --host 127.0.0.1 --port 8095
 ```
@@ -78,7 +80,7 @@ single entry instead of duplicating it:
 simulation.event.runtime.a2a.enabled=true
 simulation.event.runtime.a2a.request-timeout=70s
 simulation.event.runtime.a2a.targets.refund-ollama.base-url=http://refund-ollama:8095
-simulation.event.runtime.a2a.targets.refund-ollama.binding-revision=refund-ollama-qwen3-5-4b-thinking-v3
+simulation.event.runtime.a2a.targets.refund-ollama.binding-revision=refund-ollama-v1
 simulation.event.runtime.a2a.targets.refund-ollama.allow-insecure-http=true
 ```
 
@@ -89,7 +91,10 @@ Timing out the checker alone does not cancel work already accepted by the agent.
 Provider cancellation closes the local request; immediate GPU quiescence depends
 on the Ollama server.
 
-Run these commands from the **bundle directory**, replacing the sample path:
+Set `OLLAMA_MODEL` in the bundle's `.env` to the same model ID you selected
+above. The wrapper reads the file in preference to inherited shell settings.
+Choose a new target `binding-revision` when changing models or prompt behavior.
+Run the following commands from the **bundle directory**, replacing the sample path.
 
 ```bash
 ./astraform.sh -f /absolute/path/to/refund-policy-agent/compose.ollama.yaml up -d --wait
@@ -106,11 +111,10 @@ command. Existing evaluation evidence is preserved.
 The overlay reaches the host's existing Ollama at
 `http://host.docker.internal:11434` on Docker Desktop. For another host setup,
 set `OLLAMA_BASE_URL` in the bundle's `.env` to an address reachable from the
-agent container. The container's `localhost` is not the host. `OLLAMA_MODEL`
-and the thinking, token-budget and timeout variables above can also be set there. The wrapper reads `.env`
-over inherited shell settings. Recreate the LLM service after changing these
-environment values. Record a new target binding revision when model or prompt
-behavior changes; the model name alone does not pin its installed weights.
+agent container. The container's `localhost` refers to the container itself.
+Set thinking, token budgets and timeouts in the same file. Recreate the LLM
+service after changing these values and restart Runtime after changing a
+target revision. The model name alone does not pin the installed weights.
 
 The checker makes up to nine local model calls. It saves each raw business
 answer and grade under `evidence/`; passing is not guaranteed. Use the separate
@@ -135,7 +139,7 @@ when needed. Use `ollama ps` to see models currently loaded in memory. After
 the evaluation finishes, release this model's memory with:
 
 ```bash
-ollama stop qwen3.5:4b
+ollama stop "${OLLAMA_MODEL:?Set OLLAMA_MODEL to the tag shown by ollama ps}"
 ```
 
 This keeps the model installed and the agent configured. The next assessment

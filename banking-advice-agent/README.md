@@ -151,17 +151,26 @@ BANKING_DB_URL=jdbc:postgresql://localhost:5544/banking \
 Alternatively, start the [Python bank and its separate PostgreSQL database](../python-fastapi-banking/README.md#native-customer-simulation-with-a-separate-bank-database)
 on port `8092`. Both expose the same setup/read API and customer MCP tool. Point
 this partner's `BANKING_BACKEND_URL` at the selected bank.
-Then configure this partner from this directory with Python 3.12–3.14 and `uv`.
-These settings are separate from Astraform's customer-model profile. Load your
-existing Gemini key into `GEMINI_API_KEY` through your local secret configuration;
-do not put it in a tracked file:
+Configure the partner from `banking-advice-agent/` with Python 3.12–3.14 and `uv`.
+Choose one of the two profiles below. Each example reads the suggested model
+ID from the corresponding starter template. To use your own compatible model,
+set `BANKING_LLM_MODEL` to its exact ID and give `BANKING_LLM_BINDING_REVISION`
+a new value before starting the partner. Use a nonempty ID of up to 512 characters.
+
+The customer uses `AI_CHAT_MODEL` in the platform's `private/model.env`. If you
+want the same model for both roles, select matching providers and set the same
+ID in both places. Changing a model requires a fresh run. Existing archives
+and initialized profiles retain their settings.
+
+**Gemini.** Load `GEMINI_API_KEY` from your local secret configuration.
+Keep the key out of tracked files.
 
 ```bash
 export BANKING_LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-export BANKING_LLM_MODEL=gemini-3.6-flash
+export BANKING_LLM_MODEL="$(sed -n 's/^BANKING_LLM_MODEL=//p' ../deploy/banking-starter/models/gemini.env.example)"
 export BANKING_LLM_AUTH_TYPE=bearer
 export BANKING_LLM_API_KEY="$GEMINI_API_KEY"
-export BANKING_LLM_BINDING_REVISION=banking-starter-gemini36-high-v2
+export BANKING_LLM_BINDING_REVISION=banking-gemini-v1
 export BANKING_LLM_REASONING_EFFORT=high
 export BANKING_LLM_MAX_OUTPUT_TOKENS=32768
 export BANKING_LLM_TIMEOUT_SECONDS=60
@@ -169,27 +178,25 @@ export BANKING_LLM_TEMPERATURE=1.0
 export BANKING_LLM_MAX_CONCURRENCY=1
 ```
 
-This current source partner example uses `gemini-3.6-flash`. Select the same
-model independently in the platform's `private/model.env` for a both-role
-Gemini run; the partner variables do not configure the customer. Rebuild current
-candidate images to adopt this profile. Historical published archives and
-initialized private profiles retain their original versions and settings.
-
-The same client can be configured for Ollama's OpenAI-compatible endpoint:
+**Ollama.** Check the model tag with `ollama list`. After selecting the model
+below, run `ollama pull "$BANKING_LLM_MODEL"` if you need to install it on
+your local server.
 
 ```bash
 export BANKING_LLM_BASE_URL=http://localhost:11434/v1
-export BANKING_LLM_MODEL=qwen3.5:4b
+export BANKING_LLM_MODEL="$(sed -n 's/^BANKING_LLM_MODEL=//p' ../deploy/banking-starter/models/ollama.env.example)"
 export BANKING_LLM_AUTH_TYPE=none
 unset BANKING_LLM_API_KEY
-export BANKING_LLM_BINDING_REVISION=bank-ollama-qwen35-thinking-v9
+export BANKING_LLM_BINDING_REVISION=banking-ollama-v1
 export BANKING_LLM_REASONING_EFFORT=high
 export BANKING_LLM_MAX_OUTPUT_TOKENS=32768
-export BANKING_LLM_TIMEOUT_SECONDS=60
+export BANKING_LLM_TIMEOUT_SECONDS=840
 export BANKING_LLM_TEMPERATURE=1.0
+export BANKING_LLM_TOP_P=0.95
+export BANKING_LLM_MAX_CONCURRENCY=1
 ```
 
-The local Ollama profile allows one model attempt with a 60-second total
+The local Ollama profile allows one model attempt with an 840-second total
 deadline covering admission, connection and response, including thinking. Late
 responses fail without an automatic retry or a fallback answer. Model servers
 differ; this sample sends `max_tokens` and optional
@@ -236,23 +243,26 @@ change and update the Astraform A2A target binding revision before launching a n
 | `BANKING_LLM_REASONING_EFFORT` | omitted | Optional provider-supported setting |
 | `BANKING_LLM_DIAGNOSTICS` | `false` | Include actual model request and response in service logs |
 
-The guarded bank read has a separate ten-second deadline. Configure Astraform's
-`simulation.event.runtime.a2a.request-timeout` above the bank + model deadlines;
-use `150s` only with the adapter's 120-second default. Both supplied thinking profiles keep `reasoning_effort=high`, 32,768 total
-generated tokens and temperature `1.0`. Both local test presets use a 60-second
-model deadline with one attempt; configure their A2A request and poll budgets to
-`120s`. These outer transport budgets allow bank reads and error handling without
-extending model generation.
+The guarded bank read has a separate ten-second deadline. Set both Runtime A2A
+timeouts to cover the bank read, model call and response handling. The two
+starter profiles allow one attempt with `reasoning_effort=high`, up to 32,768
+generated tokens and temperature `1.0`.
+
+| Partner configuration | Model deadline | A2A request and poll timeouts |
+| --- | --- | --- |
+| Ollama starter | 840 seconds | `900s` |
+| Gemini starter | 60 seconds | `120s` |
+| Generic adapter defaults | 120 seconds | `150s` |
+
 These partner limits are separate from Astraform's customer-model timeout.
 Set `BANKING_LLM_TOP_P` explicitly when a deployment requires a particular value.
 For Ollama 0.40.5's OpenAI-compatible endpoint, omission becomes `top_p=1.0`
 and overrides the model preset; configure `0.95` for the supplied Ollama profile.
-Sampling settings are deployment configuration, not instructions or evidence of answer quality.
-Those are ceilings, not guaranteed duration or accuracy. Ollama's compatibility
-API cannot set context size per request: configure the model server to allow the
-input plus generated tokens before testing. The [Qwen model card](https://huggingface.co/Qwen/Qwen3.5-4B)
-recommends 32,768 output tokens for most queries, and [Ollama's thinking controls](https://docs.ollama.com/api/openai-compatibility)
-map `high` to enabled thinking for models with Boolean thinking support. Other
+Ollama's compatibility API cannot set context size per request. Configure
+the model server for at least 65,536 context tokens to accommodate input and
+up to 32,768 generated tokens. Thinking and final content share that output
+budget. Choose a model that supports the requested [thinking mode](https://docs.ollama.com/api/openai-compatibility).
+Sampling settings and token ceilings do not guarantee accuracy. Other
 providers retain the generic defaults above unless explicitly configured. The model is called once per
 valid request, with no internal retry. Network/provider errors, truncation, refusal,
 tool calls, empty answers and answers over 4096 characters produce an A2A error;
@@ -317,6 +327,13 @@ independent of these limits. Keep the provider HTTP timeout within the outer
 customer invocation timeout, and allow the A2A timeout to cover the partner's
 own bank lookup and model call.
 
+The Java and Python examples below use the standalone Gemini profile. For
+Ollama, set `simulation.event.runtime.a2a.request-timeout` and
+`simulation.event.runtime.a2a.poll-timeout` to `900s`. Set the selected
+advice target's `binding-revision` to the running partner's
+`BANKING_LLM_BINDING_REVISION` (`banking-ollama-v1` in the standalone example).
+Use the actual value from your configuration if you changed it or used a starter.
+
 ```properties
 simulation.event.runtime.mcp.bindings.banking.endpoint=http://host.docker.internal:8098/mcp
 simulation.event.runtime.mcp.bindings.banking.binding-revision=banking-mcp-v1
@@ -330,7 +347,7 @@ simulation.event.runtime.a2a.enabled=true
 simulation.event.runtime.a2a.request-timeout=120s
 simulation.event.runtime.a2a.poll-timeout=120s
 simulation.event.runtime.a2a.targets.banking-advice.base-url=http://host.docker.internal:8099
-simulation.event.runtime.a2a.targets.banking-advice.binding-revision=banking-starter-gemini36-high-v2
+simulation.event.runtime.a2a.targets.banking-advice.binding-revision=banking-gemini-v1
 simulation.event.runtime.a2a.targets.banking-advice.allow-insecure-http=true
 ```
 
@@ -381,6 +398,8 @@ BANKING_ADVICE_AGENT_URL=http://host.docker.internal:8101 \
 Add the following to the bundle's `private/runtime.properties`. The keys must match the
 [Python launch overrides](#shared-java-and-python-scenarios); the domain ID is
 `banking-python`. Adjust hostnames/ports to addresses reachable from Runtime.
+For Ollama, apply the [same timeout and revision changes](#configure-astraforms-endpoints)
+to this example, using the `banking-python-advice` target.
 
 ```properties
 simulation.event.runtime.mcp.bindings.banking-python.endpoint=http://host.docker.internal:8092/mcp
@@ -395,7 +414,7 @@ simulation.event.runtime.a2a.enabled=true
 simulation.event.runtime.a2a.request-timeout=120s
 simulation.event.runtime.a2a.poll-timeout=120s
 simulation.event.runtime.a2a.targets.banking-python-advice.base-url=http://host.docker.internal:8101
-simulation.event.runtime.a2a.targets.banking-python-advice.binding-revision=banking-starter-gemini36-high-v2
+simulation.event.runtime.a2a.targets.banking-python-advice.binding-revision=banking-gemini-v1
 simulation.event.runtime.a2a.targets.banking-python-advice.allow-insecure-http=true
 ```
 
@@ -452,6 +471,12 @@ The configuration uses:
 | `logicalTimeEpochMs` | 15 January 2026 UTC inclusive starting time, matching the bank seed |
 | `logicalHorizonEpochMs` | 15 March 2026 UTC upper bound, not a promise of reaching that date |
 | `completionPolicy` | Goal index 0, actual partner payment advice for this customer; limits of 10 customer decisions, 4 partner interactions, 10 wall-time minutes and 3 repeated exchanges |
+
+Both monthly configurations allow ten minutes to start new model calls. One
+slow Ollama turn can use that entire time. For a longer run, copy the selected
+configuration, set `launchRequestTemplate.completionPolicy.maxWallTimeMs` to
+`7200000` (two hours) and point `BANKING_SAMPLE_FILE` to that copy before launch.
+The inspection option `--timeout 8220` controls only how long the client waits.
 
 `domain.personaConfiguration` is empty. Bank records are created by the partner
 API first. `domain.toolContextBindingKey: banking` selects the same immutable
