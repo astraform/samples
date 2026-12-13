@@ -1,7 +1,8 @@
 # Astraform Domain Provider Starter for Java and Spring
 
 A minimal Spring Boot provider implementing `remote-domain.v1` through the
-[Astraform SDK for Java](https://github.com/astraform/sdk-java). Start here when
+[Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.5).
+Start here when
 building a new domain's lifecycle and population catalog. For complete banking
 or marketing simulations, use the other [sample services](../README.md#sample-services).
 
@@ -48,9 +49,9 @@ state. It does not start Astraform or launch a customer simulation. Configure a
 separately installed platform to reach this provider before launching a domain
 scenario; see [deployment and ownership](../docs/PLATFORM_PACKAGING.md).
 
-For customer configuration and launch operations, use the
-[SDK platform client](https://github.com/astraform/sdk-java/tree/main/sdk-java#create-publish-discover-and-launch)
-from the same runtime dependency.
+Use the platform client in the same SDK to configure and launch customers.
+See the [Java customer example](../deploy/banking-starter/README.md#use-the-java-customer-sdk)
+for a complete banking scenario.
 
 ## Population catalog
 

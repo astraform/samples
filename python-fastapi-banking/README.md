@@ -14,8 +14,8 @@ The historical
 [platform v0.2.0 bundle](https://github.com/astraform/releases/releases/tag/v0.2.0)
 supports compatible non-strict scenarios; strict customer-FINISH requires v0.3.0,
 and an explicit `domainId` additionally requires platform v0.4.0 or later.
-Download the selected bundle only after publication and verification.
-Follow the selected bundle's README for initialization.
+Download a compatible bundle from [platform releases](https://github.com/astraform/releases/releases),
+verify its checksum and follow the included README for initialization.
 
 The native customer-simulation path reuses the banking rules in this provider
 and the [shared banking advice scenarios](../banking-advice-agent/README.md).
@@ -44,10 +44,9 @@ database I/O. An additional SDK callback receives retryable HTTP 503
 and the same idempotency key. Cancellation retains the callback's slot until its
 work finishes. Database pool size is separate from SDK callback capacity.
 
-The sample uses pooled database connections acquired within each operation.
-Its existing sequential customer scenarios and bounded dispatch checks do not
-establish general concurrent-load capacity. See [SDK 0.2.1 release notes](https://github.com/astraform/sdk-python/releases/tag/v0.2.1)
-for the adapter's concurrency and timeout boundaries.
+The sample acquires a pooled database connection within each operation.
+Size the pool and check callback capacity under your expected workload.
+The sequential customer scenarios do not establish concurrent-load capacity.
 
 From this directory, start the Python sample's own database and provider:
 
@@ -155,8 +154,8 @@ only `enabled`, `priority`, and `minimumAmount` under
 ```
 
 Unknown policies, unknown fields, invalid priorities, negative thresholds,
-and non-boolean enablement fail preparation. The Java and Python policies are
-covered by matching V1 event vectors and the live provider parity gate.
+and non-boolean enablement fail preparation. To compare Java and Python behavior,
+run the [provider parity check](#protocol-conformance-and-provider-parity).
 
 Scenario Lab retains `EVENT_ONLY` as an event-driven activation setting: its
 persona configuration uses a zero calendar interval and decision triggers rather
@@ -259,19 +258,17 @@ BANKING_TEST_DATABASE_URL=postgresql://banking:banking@127.0.0.1:5545/banking_py
   uv run --locked --extra test pytest
 ```
 
-The PostgreSQL checks require `BANKING_TEST_DATABASE_URL`; without it they are
-skipped. CI supplies its own PostgreSQL service and runs these checks.
+Set `BANKING_TEST_DATABASE_URL` to run the PostgreSQL checks. They are skipped
+when the variable is unset.
 
 ### Protocol conformance and provider parity
 
 Schema-backed conformance run:
 
-The source installation below uses the published SDK and conformance `0.3.5`
-releases from PyPI. Prebuilt images and starter
-archives retain the SDK versions recorded in their image and release metadata;
-a new image must be built from updated source to include SDK `0.3.5`. Record the
-running provider's source revision or image digest separately from the
-conformance tool version.
+The commands below install the [SDK](https://pypi.org/project/astraform-sdk/0.3.5/)
+and [conformance tool](https://pypi.org/project/astraform-conformance/0.3.5/)
+from PyPI. Prebuilt images can contain a different SDK version. Record the
+running provider's source revision or image digest separately from the tool version.
 
 ```bash
 cd python-fastapi-banking
@@ -290,10 +287,9 @@ remote-domain-conformance \
   > build/conformance-run-report.json
 ```
 
-This is a local conformance diagnostic. Sample CI neither retains nor signs a
-DSSE report, and the published image is baseline and `NO_TOKEN_ONLY` capable,
-not `REMOTE_AUTHORIZED`. Remote-worker authorization is deferred pending a
-simpler end-to-end authorization design.
+This local diagnostic does not produce a signed DSSE attestation or authorize
+remote workers. The sample image supports baseline and `NO_TOKEN_ONLY`
+operation. It does not support `REMOTE_AUTHORIZED`.
 
 Policy Wind Tunnel conformance run:
 

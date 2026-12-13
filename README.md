@@ -10,11 +10,10 @@ Verify the archive and follow its bundled README alongside the separately
 distributed [Astraform platform](https://github.com/astraform/releases/releases).
 The supplied containers include the SDKs.
 
-The [v0.2.3 changes](docs/releases/v0.2.3.md) shorten launcher output and
-keep detailed results in saved files. For these changes, use the matching
-v0.2.3 archives once published or build from this source. Until then, use the
-[v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2)
-with their bundled instructions. Both versions target
+See the [v0.2.3 notes](docs/releases/v0.2.3.md) for the shorter launcher output
+and the files that contain full results. For the
+[v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2),
+follow the instructions in that archive. Both versions target
 **platform v0.4.0**, **Java SDK 0.4.5**, **Python SDK 0.3.5** and
 **contracts 1.2.3**. See [SDK development](#sdk-development) for source builds.
 
@@ -119,9 +118,9 @@ Each SDK includes both integration directions: domain interfaces for Astraform
 to call your provider, and a platform client for configuring customers, launching
 simulations and retrieving results. Current source dependencies are:
 
-- [Astraform SDK for Java](https://github.com/astraform/sdk-java): `ai.astraform:sdk-java:0.4.5`, with Java 21 and Maven 3.9+.
-- [Astraform SDK for Python](https://github.com/astraform/sdk-python): `astraform-sdk==0.3.5`, with Python 3.12+.
-- Published [contracts 1.2.3](https://github.com/astraform/remote-domain-contracts/releases/tag/v1.2.3).
+- [Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.5): `ai.astraform:sdk-java:0.4.5`, with Java 21 and Maven 3.9+.
+- [Astraform SDK for Python](https://pypi.org/project/astraform-sdk/0.3.5/): `astraform-sdk==0.3.5`, with Python 3.12+.
+- Published [contracts 1.2.3](https://github.com/astraform/contracts/releases/tag/v1.2.3).
 
 Java source builds resolve their dependencies from Maven Central. The two Python
 modules use checked-in PyPI registry locks with `uv sync --locked`; no editable
@@ -177,20 +176,12 @@ This reuses the existing volume namespace; no migration or volume removal is
 needed. Keep the separate platform bundle's project and evidence-volume settings
 unchanged as well.
 
-## Test maintenance
-
-Keep tests that exercise business behavior, validation, serialization, HTTP/SDK
-integration, security boundaries and generated package integrity. Do not add tests
-that snapshot source, documentation, POM or workflow text, ban class names, or
-freeze editorial wording, version strings and catalog/default getter values.
-Exercise behavior with inputs and observable results instead.
-
 ## Releases
 
-All examples share one repository release version, such as **v0.1.0**. Each
-[release](https://github.com/astraform/samples/releases) provides the source for
-all examples and any prepared starter archives. Choose the domain/language you
-need; you do not need to install all samples.
+Each [samples release](https://github.com/astraform/samples/releases)
+contains the source examples and lists the starter archives available for
+that version. Download the archive you want and verify it against the matching
+`.sha256` file before extracting it.
 
 Choose one of the [banking starters](deploy/banking-starter/README.md#choose-a-banking-scenario)
 for Python issued, Java issued or Java monthly statements, or use the
@@ -213,36 +204,14 @@ The generic [Java provider starter](starter-java-spring/README.md) is source-onl
 in this checkout. Build or copy it from samples; it is no longer a Maven Central
 template artifact in the Java SDK release. It does not add a new image or starter
 archive to the four deployment starters.
-The existing packagers accept an explicit supporting platform release for
-public-mode candidates and retain a separate `localVerificationOnly` mode for
-installed-image rehearsals. Neither mode publishes artifacts.
 
-Platform deployment bundles remain in [astraform/releases](https://github.com/astraform/releases/releases).
-Platform and SDK versions are independent of the samples version. Only download
-assets after their release is published; passing CI is not publication.
+Download the [Astraform platform](https://github.com/astraform/releases/releases)
+separately. Platform, sample and SDK versions are independent. Check the
+starter's `bundle-manifest.json` for compatibility and `image-lock.json` for
+its exact image references. Keep each archive with its matching guide.
 
-See the [changelog](CHANGELOG.md), [v0.2.3 release notes](docs/releases/v0.2.3.md),
-[v0.2.2 release notes](docs/releases/v0.2.2.md),
-[v0.2.1 release notes](docs/releases/v0.2.1.md),
-[v0.2.0 release notes](docs/releases/v0.2.0.md), [historical v0.1.0 notes](docs/releases/v0.1.0.md)
-and [maintainer publication instructions](docs/PUBLICATION_CHECKLIST.md). One
-**Publish Samples Release** workflow prepares or publishes the repository release.
-Image publication is separate and is needed only when images change.
-
-The image workflow publishes five sample images in this repository's package set:
-`ghcr.io/astraform/samples-java-spring-banking`,
-`ghcr.io/astraform/samples-marketing-ops-remote`,
-`ghcr.io/astraform/samples-marketing-ops-creative-agency`,
-`ghcr.io/astraform/samples-banking-starter-bank` and
-`ghcr.io/astraform/samples-banking-starter-advice`. Each image records
-`https://github.com/astraform/samples` as its OCI source and the build commit as
-its revision. When service code, dependencies or schemas require new images,
-publish the complete set from one reviewed image-build commit and select its
-verified digests. A documentation-only starter release can reuse the existing
-image cohort and its recorded source revision. Previously published packages
-and starter assets retain their original identities and bytes.
-The image workflow and the starter release workflow remain separate manual
-actions; changing package names or passing CI does not publish either.
+See the [changelog](CHANGELOG.md) and [release notes by version](docs/releases/)
+for changes and upgrade instructions.
 
 ## Example data
 

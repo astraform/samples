@@ -5,58 +5,58 @@
   "starters": [
     {
       "name": "python-banking",
-      "packagingRevision": null,
-      "sourceRevision": null,
+      "packagingRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
+      "sourceRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
       "images": {
-        "banking": null,
-        "advice": null,
-        "postgres": null
+        "banking": "ghcr.io/astraform/samples-banking-starter-bank@sha256:1790207185a32662e8611aa4cd3a2e2ba502e3d330e3c006e57a49ebde946513",
+        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:0b1c52228efa335a35d8616a825a2d54ff0b5f6935c3c2f501be5d88f10e051f",
+        "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
       },
-      "archiveSha256": null,
+      "archiveSha256": "2de4d04c26dbb275bc513b749e4818cea120e85f82a64538571107c705d4b989",
       "bank": "python"
     },
     {
       "name": "java-banking",
-      "packagingRevision": null,
-      "sourceRevision": null,
+      "packagingRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
+      "sourceRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
       "images": {
-        "banking": null,
-        "advice": null,
-        "postgres": null
+        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:57aea9b0f1fe348cb5b05eb67978a3b0a7a990e0d90c543dc04ef31204ef0c02",
+        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:0b1c52228efa335a35d8616a825a2d54ff0b5f6935c3c2f501be5d88f10e051f",
+        "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
       },
-      "archiveSha256": null,
+      "archiveSha256": "60cf5152ddb667c1e91f62150eea22ff8082e36684f2825e1274bdbaacf55583",
       "bank": "java"
     },
     {
       "name": "java-monthly-banking",
-      "packagingRevision": null,
-      "sourceRevision": null,
+      "packagingRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
+      "sourceRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "monthly",
       "images": {
-        "banking": null,
-        "advice": null,
-        "postgres": null
+        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:57aea9b0f1fe348cb5b05eb67978a3b0a7a990e0d90c543dc04ef31204ef0c02",
+        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:0b1c52228efa335a35d8616a825a2d54ff0b5f6935c3c2f501be5d88f10e051f",
+        "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
       },
-      "archiveSha256": null,
+      "archiveSha256": "3f3bd389095006e3fa8afb1c1e52e52d05675e962b555774b692cb11da6a229e",
       "bank": "java"
     },
     {
       "name": "scheduled-marketing",
-      "packagingRevision": null,
-      "sourceRevision": null,
+      "packagingRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
+      "sourceRevision": "7d68c45d72b651aaad070b88da49fb370e4e811f",
       "packager": "scripts/package-marketing-starter.py",
       "scenario": "scheduled",
       "images": {
-        "domain": null,
-        "agency": null,
-        "tools": null
+        "domain": "ghcr.io/astraform/samples-marketing-ops-remote@sha256:af854ea3f5f3497559bfc82cdb4ceaf5379e0f20c8b08486e5ae28b3cc31c14b",
+        "agency": "ghcr.io/astraform/samples-marketing-ops-creative-agency@sha256:f548668b8e421f71c4e80fa4207b8c018022ad0c548a2b799b7fafac68abb7a7",
+        "tools": "ghcr.io/astraform/samples-banking-starter-advice@sha256:0b1c52228efa335a35d8616a825a2d54ff0b5f6935c3c2f501be5d88f10e051f"
       },
-      "archiveSha256": null
+      "archiveSha256": "b37f80b27fdf972db01e92a13ebe997ab58c6629ea38fb4c6bb76c6f6ba66cf0"
     }
   ]
 }

@@ -6,19 +6,13 @@ Existing samples v0.2.0 images and archives retain Java 0.4.4/Python 0.3.4 and
 their original package names.
 
 
-Connect the marketing domain provider and its LLM creative agency to a matching
-Astraform platform, targeting v0.4.0 or later. Download a compatible bundle only
-after publication and verification. The updated source templates opt in to
-`completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`; this requires the
-coordinator implementation and a native typed customer SDK that preserves
-that field. Python SDK 0.3.5 and Java SDK 0.4.5 provide the client
-capability through contracts 1.2.3. The matching server capability still requires
-a supporting platform; SDK publication does not establish that delivery.
-Do not use the released [platform v0.3.0 bundle](https://github.com/astraform/releases/releases/tag/v0.3.0)
-as evidence that trusted binding is supported. Its existing strict FINISH support
-and the new trusted-binding mode are separate capabilities. Build and verify the
-matching platform/sample candidate with the published SDK before launch;
-publication and rebuilt image/archive delivery remain separate requirements.
+Connect the marketing provider and its LLM creative agency to
+[Astraform Platform v0.4.0](https://github.com/astraform/releases/releases/tag/v0.4.0)
+or a compatible later version. Verify the bundle's checksum before extraction.
+The templates require `completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`
+on the platform and a typed customer SDK that preserves the field. Python SDK
+0.3.5 and Java SDK 0.4.5 support it through contracts 1.2.3. Platform v0.3.0
+supports strict FINISH but lacks trusted binding.
 The creative agency exposes A2A 1.0 JSON-RPC through the A2A Java SDK.
 
 The source checkout’s Python launch tools use published `astraform-sdk==0.3.5`
@@ -312,8 +306,8 @@ do not update existing images or archives; see the
 The native provider supplies the marketing run identity. A custom scenario can
 also declare `launchRequestTemplate.domainId: "marketing-ops"`, which must match
 that provider. It is run classification, not an access grant or tenant boundary.
-Python 0.3.5 preserves this optional field. The selected platform
-candidate must also implement explicit domain identity. The launcher rejects an
+Python 0.3.5 preserves this optional field. The platform
+must also support explicit domain identity. The launcher rejects an
 invalid or unsupported declaration before output or Catalog writes. Omitting it
 retains existing provider-derived identity and compatibility; it is never
 silently removed or manually inserted into raw HTTP.
@@ -336,8 +330,8 @@ configured value. Any explicit `requestFactBindingMode` must be `VALIDATE` or
 preserves both explicit modes. Older 0.3.3 clients cannot preserve them.
 Omission retains legacy validation. These checks
 run before output or Catalog/launch writes. There is no transport bridge, manual
-field insertion or silent mode removal. The SDK supports these fields; matching
-platform behavior and rebuilt image/archive delivery require separate verification.
+field insertion or silent mode removal. Check that your platform and the SDK
+in your selected image support these fields.
 
 On acceptance, the launcher in this checkout prints only the Catalog agent and
 revision IDs, `launch.requestId` and `launch.runId`. With `--output DIRECTORY`,
@@ -391,9 +385,7 @@ Configure Runtime request and poll budgets to `150s`. The outer
 transport budget does not extend model generation or enable retries. Banking
 and marketing retain independent token ceilings. Changing either model requires
 restarting its service and creating a fresh simulation; it does not change an
-accepted run or rewrite an existing private profile. Immutable published images
-retain their recorded versions; a newly built candidate requires its own SDK
-and image verification.
+accepted run or rewrite an existing private profile.
 
 ## Direct protocol 1.0 proof
 
@@ -445,5 +437,4 @@ packages the launcher, selected scenario and private-network image topology. Use
 and a platform with the capabilities required by the selected configuration;
 the source templates do not update existing published images or archives.
 Current domain source uses Java SDK 0.4.5, and the customer templates use Python
-SDK 0.3.5. Rebuild the tools image with that SDK and verify the supporting platform
-before packaging updated templates for partners.
+SDK 0.3.5. If you customize the templates, use a tools image with a compatible SDK.

@@ -43,9 +43,9 @@ that same banking backend with different access:
 
 The customer uses the model selected by Astraform's deployment binding, such as
 Ollama or Gemini. Current issued templates target platform v0.4.0.
-Obtain its archive and checksum from [platform releases](https://github.com/astraform/releases/releases)
-only after publication, then verify and initialize the selected
-profile using its included README. The immutable samples v0.1.0 starter retains
+Download the archive and checksum from [platform releases](https://github.com/astraform/releases/releases).
+Verify the archive before extraction and follow the included README to initialize
+the selected profile. The samples v0.1.0 starter retains
 its original [platform v0.2.0 dependency](https://github.com/astraform/releases/releases/tag/v0.2.0).
 No platform source checkout or source build is required for a matching release.
 **Both actors use an LLM:** Astraform runs the customer model; this separately
@@ -124,7 +124,7 @@ snapshot-based provider profile remains separate.
 The Java bank provider uses published `ai.astraform:sdk-java:0.4.5`.
 The Python bank provider and this monthly scenario's launch helper use
 published `astraform-sdk==0.3.5`.
-Both SDKs use [shared contract 1.2.3](https://github.com/astraform/remote-domain-contracts/releases/tag/v1.2.3)
+Both SDKs use [shared contract 1.2.3](https://github.com/astraform/contracts/releases/tag/v1.2.3)
 and include domain helpers plus the platform client. Customer account reads use
 the bank's MCP endpoint; this separately running partner agent uses A2A plus
 the banking HTTP API.
@@ -523,7 +523,7 @@ Journey launch writes. Its `prepared-scenario.json` has `catalog` and `launch`
 objects for the existing downloaded `FirstSimulation` client. A declaring
 scenario uses Java SDK 0.4.5 and typed validation before Catalog
 writes; the selected platform must also support its declared `domainId`.
-See the [extracted starter Java preparation route](../deploy/banking-starter/README.md#prepare-for-the-existing-java-customer-sdk-client)
+See the [Java customer SDK example](../deploy/banking-starter/README.md#use-the-java-customer-sdk)
 for paths and the launch-once/inspect-same-run boundary. No extra runtime layer
 or SDK transport bridge is introduced.
 

@@ -8,14 +8,16 @@ their original package names.
 Standalone Java/Spring reference provider for `remote-domain.v1`.
 
 The provider uses published `ai.astraform:sdk-java:0.4.5`
-and [contract bundle 1.2.3](https://github.com/astraform/remote-domain-contracts/releases/tag/v1.2.3).
+and [contract bundle 1.2.3](https://github.com/astraform/contracts/releases/tag/v1.2.3).
 Its existing SDK controller delegates banking operations to
 `BankingRemoteDomainService`; the SDK supplies the protocol models, manifest
 builder and conformance validation. The banking database, statement calculations
 and customer access rules remain owned by this sample.
 
-For customer simulations, use the public
-[Astraform Platform v0.2.0 bundle](https://github.com/astraform/releases/releases/tag/v0.2.0).
+For the current issued-statement scenario, use
+[Astraform Platform v0.4.0](https://github.com/astraform/releases/releases/tag/v0.4.0)
+or a compatible later version. The [shared banking guide](../banking-advice-agent/README.md)
+lists the requirements for other scenarios.
 Initialize it and configure its customer model using the included README.
 The SDK is a dependency of this service; the running platform is a separate
 installation. Neither building this sample nor launching through the SDK
@@ -168,7 +170,7 @@ java -jar target/java-spring-banking.jar --server.port=8098
 The profile property defaults to `remote-domain.native-state-transform.v1`, preserving
 the earlier checkpoint-only deployment. These are distinct manifest profiles.
 Prepare and `domain-system-work-window` retain their existing SDK endpoints. The
-[released reference profile](https://github.com/astraform/remote-domain-contracts/blob/v1.2.3/remote-domain/v1/profiles/native-reference-state/README.md)
+[released reference profile](https://github.com/astraform/contracts/blob/v1.2.3/remote-domain/v1/profiles/native-reference-state/README.md)
 defines the contract, declared through the SDK's `nativeReferenceState(...)`
 manifest builder. Customer account reads use the bank's `/mcp` endpoint; this
 profile does not advertise the checkpoint-only account tool described below.
@@ -358,8 +360,8 @@ docker run --rm -p 8094:8094 astraform/java-spring-banking:local
 
 Use the [shared banking guide](../banking-advice-agent/README.md) for the complete
 MCP, A2A and optional monthly-statement setup. The current issued scenario targets
-platform v0.4.0 for explicit domain identity; obtain and verify its bundle after
-publication. In the extracted compatible platform bundle, partner connection
+platform v0.4.0 for explicit domain identity. Verify the bundle's checksum
+before extraction. In the extracted bundle, partner connection
 settings belong in `private/runtime.properties`;
 customer model settings belong in `private/model.env`. The Java bank must be
 reachable from the Runtime container, for example on host port `8098`:
@@ -438,7 +440,7 @@ is not a provider-hosted receipt service or an exactly-once promise for remote
 banking actions. Native calls pin `X-Astraform-Expected-Provider-Revision` and
 verify the echoed `X-Astraform-Provider-Revision` as well as manifest identity.
 
-The [released checkpoint profile](https://github.com/astraform/remote-domain-contracts/blob/v1.2.3/remote-domain/v1/profiles/native-state-transform/README.md)
+The [released checkpoint profile](https://github.com/astraform/contracts/blob/v1.2.3/remote-domain/v1/profiles/native-state-transform/README.md)
 and its tool schema are included in Java SDK 0.4.5. The sample uses the SDK's
 `nativeStateTransform(...)` and `readOnlyCustomerTool(...)` builders through the
 SDK controller.
