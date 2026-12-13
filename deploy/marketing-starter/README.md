@@ -93,14 +93,29 @@ on a trusted private network. This starter publishes no host ports.
 From the extracted starter directory, run the initializer with the actual platform folder name.
 
 ```sh
-python3 init.py --platform ../astraform-platform-v0.4.0 --model gemini
+python3 init.py --platform ../astraform-platform-v0.4.0
 ```
 
-Select `--model ollama` for the existing local marketing model profile. Configure
-`private/partner.env`; Gemini requires `CREATIVE_AGENCY_LLM_API_KEY`. Customer
-settings remain in the platform's `private/model.env`. The initializer creates
-a private agency token and installs the same value in Runtime's target binding;
-never put it in a scenario, customer prompt or shared evidence. Existing
+By default the starter selects its own template matching `ASTRAFORM_MODEL_PROFILE`
+in the platform's `.env`. It does not copy customer credentials or custom model
+settings. Add `--model gemini` or `--model ollama` to override the partner profile,
+or if the platform has no recognized profile or an older starter requires the option.
+
+In `private/partner.env`, keep the supplied `CREATIVE_AGENCY_LLM_MODEL` or set a
+chat model ID available from your provider. Use 1–160 ASCII letters, digits or
+the characters `.`, `_`, `:`, `/` and `-`. Gemini requires `CREATIVE_AGENCY_LLM_API_KEY`.
+For Ollama, check the installed tag with `ollama list` on the partner's server.
+Choose a model that supports Chat Completions with JSON Schema output and the
+[agency settings below](#scenario-and-provider-configuration). If you change the
+model, update both binding revisions described there before starting services.
+
+The customer uses `AI_CHAT_MODEL` in the platform's `private/model.env`.
+To use one chat model for both roles, select matching profiles and set both IDs
+explicitly. Follow the platform guide for the customer's structured replies,
+memory embedding model and dimensions.
+
+The initializer creates a private agency token and installs the same value in
+Runtime's target binding. Keep it out of scenarios, prompts and shared evidence. Existing
 connections/timeouts and partial initialization are refused rather than replaced.
 No service or simulation starts during initialization.
 
@@ -113,6 +128,13 @@ Do not rerun this initializer over an existing banking installation or delete
 its connections to bypass the refusal. This documented route adds monthly
 banking to marketing; it does not automate arbitrary connection replacement or
 live registration. Finish active runs before the required Runtime recreation.
+
+**When either role uses a slow Ollama model**, the scenario's 20-minute wall
+limit can expire before the customer receives and reviews an agency reply.
+Consider setting `launchRequestTemplate.completionPolicy.maxWallTimeMs` in the
+extracted `scenario.json` to `7200000` (two hours) before a fresh launch.
+Add `--timeout 8220` to the launch and inspection commands below to allow
+time for finalization. Initialization leaves your scenario unchanged.
 
 Start the platform, then recreate its Runtime to load the new connections:
 
@@ -147,7 +169,7 @@ read `launch-request.json` and `launch.json` for the full request and accepted
 response. Review `run.json`, `ledger.json` and, once available, `evidence.zip`
 to assess the advice. A successful export can contain a failed or abandoned goal.
 
-The observer defaults to 1,500 seconds for the scenario's 1,200-second wall
+The observer defaults to 1,500 seconds for the original 1,200-second wall
 limit. Changing an observer timeout does not extend a simulation. `--inspect`
 performs only reads. If the launch response never arrives, keep `session.json`
 and `launch-request.json` for recovery. Do not launch a replacement.
@@ -201,36 +223,39 @@ rebuild the domain image and update its matching Runtime binding revision with
 the schema before a fresh run. Unmodified public archives already include the
 matching schema and image bindings.
 
-The current agency templates select Gemini 3.6 Flash with high reasoning or
-Ollama Qwen3.5 4B with thinking enabled by default. They do not
-select the customer's model. For Gemini on both roles, independently set
-`AI_CHAT_MODEL=gemini-3.6-flash` in the platform's customer profile. Existing
-archives and initialized private profiles retain their recorded settings. For an
-explicit partner model change, update
-`CREATIVE_AGENCY_LLM_BINDING_REVISION` and the matching Runtime target revision,
-recreate both services and start a fresh run. Accepted runs keep their provenance.
-Other provider settings are documented in the existing Creative Agency guide.
+Both templates request high reasoning effort. For Ollama, choose a model that
+supports thinking. Allow enough context on the server for the customer request,
+recent exchanges, campaign facts and the 32,768-token output ceiling. Thinking
+and the final answer share that output budget.
 
-The agency allows output caps 64–32,768 tokens, model reads up to 900 seconds and
-agent deadlines up to 900 seconds. Gemini keeps `reasoning_effort=high`,
-`max-completion-tokens`, a 16,384-token ceiling, a 60-second complete provider
-request deadline and a 70-second outer agent deadline. The complete local Ollama profile uses
-`reasoning_effort=high`, `max-tokens`, a 32,768-token ceiling, a 60-second
-complete provider-request deadline and a 70-second outer agent deadline. Its raw-response ceiling is 1 MiB so reasoning
-and final content can fit without changing the final business-field limits.
-Compose uses one model attempt and the adapter's
-two-second connect default; the complete provider budget must fit inside the
-outer deadline. Initialization derives Runtime request/poll timeouts from that
-selected deadline with a 150-second floor: both supplied profiles use `150s`.
-These A2A transport budgets do not extend either model deadline. A slow or
-failed model response is reported without an automatic model retry; thinking stays enabled.
-The selected revisions `marketing-starter-gemini36-high-v2` and
-`marketing-starter-qwen35-4b-thinking-v3` match the corresponding Runtime targets.
-Initialized private profiles are not rewritten; explicitly adopt the complete
-profile and update both revisions before a fresh run. An intentional operator
-reasoning override remains available. Customer goal wall limits are independent
-and are not extended by this profile. These are bounded settings, not duration
-or answer-quality guarantees.
+For a different agency model or generation policy, finish active runs. Change
+`CREATIVE_AGENCY_LLM_BINDING_REVISION` and set the same value in the platform's
+`private/runtime.properties` under
+`simulation.event.runtime.a2a.targets.creative-agency.binding-revision`.
+Check both A2A timeouts, recreate the agency and Runtime and start a fresh run.
+For customer model changes, update `AI_BINDING_REVISION` using the platform guide.
+Existing archives, initialized profiles and accepted runs retain their settings.
+
+| Agency setting | Gemini template | Ollama template |
+| --- | --- | --- |
+| Reasoning effort | `high` | `high` |
+| Output ceiling | 16,384 (`max-completion-tokens`) | 32,768 (`max-tokens`) |
+| Provider request deadline | 60 seconds | 840 seconds |
+| Agency deadline | 70 seconds | 870 seconds |
+| A2A request and poll timeouts | 150 seconds each | 900 seconds each |
+
+The agency accepts output caps of 64–32,768 tokens and model and agent
+deadlines of up to 900 seconds. The Ollama template allows a 1 MiB raw
+response for reasoning and final content. Final business-field limits still
+apply. Compose uses one model attempt with a two-second connect timeout.
+The provider budget, including connection and response handling, must fit
+inside the agency deadline.
+
+Initialization derives both Runtime timeouts from the agency deadline,
+adding up to 30 seconds for Ollama replies. Each timeout is at least
+150 seconds and at most 900 seconds. These A2A transport budgets do not
+extend the model deadline or the scenario's wall limit. A slow or failed
+response is reported without an automatic model retry.
 
 Stop only this starter's services with `./starter.sh down`. Its domain checkpoint
 and agency task/history state are in memory; it does not provide a durable shared

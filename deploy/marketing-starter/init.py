@@ -16,7 +16,7 @@ def env(path):
                 if line.strip() and not line.lstrip().startswith("#"))
 
 
-def initialize(platform, model):
+def initialize(platform, model=None):
     platform = platform.resolve()
     if (ROOT / ".env").exists():
         raise ValueError("Starter is already initialized; existing credentials and connections were preserved")
@@ -28,9 +28,15 @@ def initialize(platform, model):
             or configuration.get("domainId") != "marketing-ops"
             or configuration.get("domainPort") != 8090 or configuration.get("agencyPort") != 8091):
         raise ValueError("Invalid packaged marketing starter configuration")
-    project = env(platform / ".env").get("COMPOSE_PROJECT_NAME", "")
+    settings = env(platform / ".env")
+    project = settings.get("COMPOSE_PROJECT_NAME", "")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project):
         raise ValueError("Platform .env has no valid initialized Compose project name")
+    customer_profile = settings.get("ASTRAFORM_MODEL_PROFILE")
+    if model is None:
+        model = customer_profile
+    if model not in ("gemini", "ollama"):
+        raise ValueError("Cannot select a partner profile from platform .env. Specify --model gemini or --model ollama")
     runtime = platform / "private/runtime.properties"
     existing = runtime.read_text()
     active = [line.strip() for line in existing.splitlines()
@@ -46,8 +52,9 @@ def initialize(platform, model):
     agent_timeout = int(profile.get("CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS", "140"))
     if not 5 <= agent_timeout <= 900:
         raise ValueError("CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS must be between 5 and 900")
-    # Cover the selected agency deadline while preserving the existing 150s floor.
-    timeout = f"{max(150, agent_timeout)}s"
+    # Allow time to return a slow local reply within Runtime's 15-minute limit.
+    transport_timeout = min(900, agent_timeout + 30) if model == "ollama" else agent_timeout
+    timeout = f"{max(150, transport_timeout)}s"
     name = "astraform-marketing-" + secrets.token_hex(5)
     token = secrets.token_hex(32)
     revision = profile.get("CREATIVE_AGENCY_LLM_BINDING_REVISION", name + "-v1")
@@ -90,7 +97,9 @@ def initialize(platform, model):
             file.write(content)
     with runtime.open("a", encoding="utf-8") as file:
         file.write(bindings)
-    print("Initialized " + name + ". Configure private/partner.env, then follow README.md.")
+    print(f"Initialized {name} with the {model} partner profile. Configure private/partner.env, then follow README.md.")
+    if "ollama" in (customer_profile, model):
+        print("For slow Ollama calls, review scenario.json before launch. Consider maxWallTimeMs=7200000 and --timeout 8220.")
     print("The matching agency/Runtime token remains in private configuration. No services or simulations started.")
 
 
@@ -116,7 +125,8 @@ if __name__ == "__main__":
             raise SystemExit(compose(sys.argv[2:]))
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--platform", type=Path, required=True)
-        parser.add_argument("--model", choices=("gemini", "ollama"), required=True)
+        parser.add_argument("--model", choices=("gemini", "ollama"),
+                            help="Partner profile (defaults to ASTRAFORM_MODEL_PROFILE in the platform .env)")
         arguments = parser.parse_args()
         initialize(arguments.platform, arguments.model)
     except (OSError, ValueError, KeyError) as error:
