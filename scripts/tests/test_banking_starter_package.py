@@ -372,16 +372,33 @@ class BankingStarterInitializationTest(unittest.TestCase):
             timeout = float(bindings["simulation.event.runtime.a2a." + key].removesuffix("s"))
             self.assertTrue(math.isfinite(timeout))
             self.assertGreater(timeout, 10 + float(selected["BANKING_LLM_TIMEOUT_SECONDS"]))
+            self.assertLessEqual(timeout, 900)
             deadlines[key] = timeout
         for key in ("simulation.event.runtime.a2a.targets.banking-advice.binding-revision",
                     "simulation.event.runtime.mcp.bindings.banking.binding-revision"):
             self.assertEqual(selected["BANKING_LLM_BINDING_REVISION"], bindings[key])
         return deadlines
 
-    def test_ollama_profile_is_preserved_and_outer_deadlines_cover_model_call(self):
+    def test_cli_inherits_platform_ollama_profile_and_outer_deadlines_cover_model_call(self):
+        with (self.platform / ".env").open("a") as settings:
+            settings.write("ASTRAFORM_MODEL_PROFILE=ollama\n")
         selected = self.initializer.env(self.root / "models/ollama.env.example")
-        self.initializer.initialize(self.platform, "ollama")
+        shutil.copyfile(self.initializer.__file__, self.root / "init.py")
+        subprocess.run([sys.executable, "-B", "init.py", "--platform", str(self.platform)],
+                       cwd=self.root, check=True, capture_output=True)
         self.assert_selected_profile_wiring(selected, self.root)
+
+    def test_missing_profile_and_excessive_transport_budget_fail_before_writes(self):
+        with self.assertRaisesRegex(ValueError, "--model"):
+            self.initializer.initialize(self.platform)
+        profile = self.root / "models/ollama.env.example"
+        selected = self.initializer.env(profile)
+        selected["BANKING_LLM_TIMEOUT_SECONDS"] = "840.1"
+        profile.write_text("".join(f"{key}={value}\n" for key, value in selected.items()))
+        with self.assertRaisesRegex(ValueError, "TIMEOUT_SECONDS"):
+            self.initializer.initialize(self.platform, "ollama")
+        self.assertEqual(self.original, self.runtime.read_text())
+        self.assertFalse((self.root / "private").exists())
 
     def test_existing_ollama_poll_timeout_is_preserved_before_any_starter_write(self):
         existing = self.original + "simulation.event.runtime.a2a.poll-timeout=90s\n"
@@ -392,7 +409,9 @@ class BankingStarterInitializationTest(unittest.TestCase):
         self.assertFalse((self.root / ".env").exists())
         self.assertFalse((self.root / "private").exists())
 
-    def test_gemini_profile_is_preserved_and_outer_deadlines_cover_model_call(self):
+    def test_explicit_gemini_overrides_platform_profile_and_covers_model_call(self):
+        with (self.platform / ".env").open("a") as settings:
+            settings.write("ASTRAFORM_MODEL_PROFILE=ollama\n")
         selected = self.initializer.env(self.root / "models/gemini.env.example")
         self.initializer.initialize(self.platform, "gemini")
         self.assert_selected_profile_wiring(selected, self.root)

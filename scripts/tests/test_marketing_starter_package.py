@@ -311,6 +311,8 @@ class MarketingStarterInitializationTest(unittest.TestCase):
         self.enterContext(patch.object(initializer, "ROOT", self.starter))
 
     def test_token_matches_partner_and_runtime_private_configuration_and_existing_inode_is_preserved(self):
+        with (self.platform / ".env").open("a") as settings:
+            settings.write("ASTRAFORM_MODEL_PROFILE=ollama\n")
         inode = self.runtime.stat().st_ino
         initializer.initialize(self.platform, "gemini")
         partner = initializer.env(self.starter / "private/partner.env")
@@ -347,17 +349,30 @@ class MarketingStarterInitializationTest(unittest.TestCase):
         self.assertEqual(partner["CREATIVE_AGENCY_LLM_BINDING_REVISION"],
                          bindings["simulation.event.runtime.a2a.targets.creative-agency.binding-revision"])
 
-    def test_selected_ollama_profile_is_preserved_and_outer_budgets_cover_the_agent(self):
+    def test_cli_inherits_platform_ollama_profile_and_outer_budgets_cover_the_agent(self):
+        with (self.platform / ".env").open("a") as settings:
+            settings.write("ASTRAFORM_MODEL_PROFILE=ollama\n")
         selected = initializer.env(self.starter / "models/ollama.env.example")
-        initializer.initialize(self.platform, "ollama")
+        shutil.copyfile(initializer.__file__, self.starter / "init.py")
+        subprocess.run([sys.executable, "-B", "init.py", "--platform", str(self.platform)],
+                       cwd=self.starter, check=True, capture_output=True)
         partner = initializer.env(self.starter / "private/partner.env")
         bindings = initializer.env(self.starter / "private/runtime-bindings.properties")
         self.assertEqual(selected.items(), {key: partner[key] for key in selected}.items())
         for key in ("request-timeout", "poll-timeout"):
-            self.assertGreaterEqual(int(bindings["simulation.event.runtime.a2a." + key][:-1]),
-                                    int(partner["CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS"]))
+            timeout = int(bindings["simulation.event.runtime.a2a." + key][:-1])
+            self.assertGreater(timeout, int(partner["CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS"]))
+            self.assertLessEqual(timeout, 900)
         self.assertEqual(partner["CREATIVE_AGENCY_LLM_BINDING_REVISION"],
                          bindings["simulation.event.runtime.a2a.targets.creative-agency.binding-revision"])
+
+    def test_unknown_platform_profile_requires_explicit_choice_before_writes(self):
+        with (self.platform / ".env").open("a") as settings:
+            settings.write("ASTRAFORM_MODEL_PROFILE=custom\n")
+        with self.assertRaisesRegex(ValueError, "--model"):
+            initializer.initialize(self.platform)
+        self.assertEqual(self.original, self.runtime.read_text())
+        self.assertFalse((self.starter / "private").exists())
 
     def test_excessive_agent_deadline_is_rejected_before_private_configuration_writes(self):
         profile_path = self.starter / "models/ollama.env.example"
