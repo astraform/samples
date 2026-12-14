@@ -4,7 +4,7 @@
   "starters": [
     {
       "name": "python-banking",
-      "packagingRevision": "aea74361287ff27eb114e8622c4e6a3040823a93",
+      "packagingRevision": "9ac6ac8ab4bd6cdbfc320130a9c24bb4d92f3b17",
       "sourceRevision": "0cbbe141f35f401d0484ce4fbfeb4b6f499f72bf",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
@@ -18,7 +18,7 @@
     },
     {
       "name": "java-banking",
-      "packagingRevision": "aea74361287ff27eb114e8622c4e6a3040823a93",
+      "packagingRevision": "9ac6ac8ab4bd6cdbfc320130a9c24bb4d92f3b17",
       "sourceRevision": "0cbbe141f35f401d0484ce4fbfeb4b6f499f72bf",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
@@ -32,7 +32,7 @@
     },
     {
       "name": "java-monthly-banking",
-      "packagingRevision": "aea74361287ff27eb114e8622c4e6a3040823a93",
+      "packagingRevision": "9ac6ac8ab4bd6cdbfc320130a9c24bb4d92f3b17",
       "sourceRevision": "0cbbe141f35f401d0484ce4fbfeb4b6f499f72bf",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "monthly",
@@ -46,7 +46,7 @@
     },
     {
       "name": "scheduled-marketing",
-      "packagingRevision": "aea74361287ff27eb114e8622c4e6a3040823a93",
+      "packagingRevision": "9ac6ac8ab4bd6cdbfc320130a9c24bb4d92f3b17",
       "sourceRevision": "0cbbe141f35f401d0484ce4fbfeb4b6f499f72bf",
       "packager": "scripts/package-marketing-starter.py",
       "scenario": "scheduled",
