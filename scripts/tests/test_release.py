@@ -99,8 +99,22 @@ class SamplesPrepareTest(unittest.TestCase):
         command.assert_not_called()
         self.assertFalse(self.output.exists())
 
+    def test_unusable_release_notes_stop_before_checkout(self):
+        notes = self.root / "docs/releases" / (self.configuration["version"] + ".md")
+        notes.write_bytes(b" \r\n\t")
+        self.assert_invalid_before_effects("Empty shared release notes")
+        notes.unlink()
+        self.assert_invalid_before_effects("Missing shared release notes")
+        other = notes.with_name("other.md")
+        other.write_text("Different release")
+        notes.symlink_to(other)
+        self.assert_invalid_before_effects("symlink")
+
     def test_prepares_four_unique_archives_with_exact_reviewed_selectors(self):
         manifest = self.prepare()
+        notes = self.root / "docs/releases" / (self.configuration["version"] + ".md")
+        self.assertEqual((self.output / "RELEASE-NOTES.md").read_bytes(), notes.read_bytes())
+        self.assertEqual(manifest["releaseNotesSha256"], release.digest(notes))
         self.assertEqual(manifest["platformRelease"], "v0.3.0")
         self.assertEqual(manifest["releaseCommit"], self.release_revision)
         self.assertEqual(len(manifest["assets"]), 8)

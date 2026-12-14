@@ -136,7 +136,7 @@
     },
     "statementPeriod": {
       "type": "string",
-      "pattern": "^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$",
+      "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])$",
       "description": "Optional requested closing month (YYYY-MM, years 0001–9999), echoed only for a filtered partner API read. Statements are the complete matching set, at most 100; empty means no issued statement for that month.",
       "minLength": 7,
       "maxLength": 7

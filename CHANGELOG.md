@@ -1,7 +1,8 @@
 # Changelog
 
-All examples share one samples repository version. Platform and SDK releases are
-versioned separately. Detailed notes live under [docs/releases](docs/releases).
+New [release notes](docs/releases/) group changes under the applicable [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) headings in this order — **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed** and **Security**. When relevant, **Compatibility** and **Upgrade instructions** follow.
+
+All examples share one Samples version. The platform and SDKs have separate versions. Check the platform and SDK requirements in the release notes for your starter before upgrading.
 
 ## v0.2.3
 

@@ -23,7 +23,7 @@
       "type": "string",
       "minLength": 7,
       "maxLength": 7,
-      "pattern": "^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$",
+      "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])$",
       "description": "Optional closing month YYYY-MM (year 0001-9999) requested by the customer, not an assertion that a statement exists. Selects by the bank statement's statementEndDate, not its issue date or payment due date. If several statements match, advice uses the latest statementEndDate then billId within this month. Omit to request the latest issued statement."
     },
     "astraformCustomerContexts": {

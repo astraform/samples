@@ -113,7 +113,10 @@ def prepare(output):
     require(isinstance(version, str) and VERSION.fullmatch(version), "Use one samples version: vMAJOR.MINOR.PATCH")
     starters = reviewed_starters(configuration)
     notes = ROOT / "docs/releases" / f"{version}.md"
-    require(notes.is_file(), f"Missing shared release notes: {notes.name}")
+    require(notes.is_file() and not notes.is_symlink(),
+            f"Missing shared release notes or unexpected symlink: {notes.name}")
+    notes_bytes = notes.read_bytes()
+    require(notes_bytes.decode("utf-8").strip(), f"Empty shared release notes: {notes.name}")
     require(not output.exists() and not output.is_symlink(), "Choose an unused output directory")
     release_revision = run("git", "-C", str(ROOT), "rev-parse", "HEAD")
     require(REVISION.fullmatch(release_revision), "Release checkout must identify an immutable full commit")
@@ -163,7 +166,7 @@ def prepare(output):
                 shutil.copyfile(path, assets / path.name)
                 manifest["assets"][path.name] = digest(path)
             manifest["starters"].append({**starter, "archive": archive.name})
-        shutil.copyfile(notes, assets / "RELEASE-NOTES.md")
+        (assets / "RELEASE-NOTES.md").write_bytes(notes_bytes)
         manifest["releaseNotesSha256"] = digest(assets / "RELEASE-NOTES.md")
         write_json(assets / "release-manifest.json", manifest)
         shutil.copytree(assets, output)
