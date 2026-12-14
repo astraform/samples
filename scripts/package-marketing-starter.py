@@ -64,11 +64,7 @@ def package(version, images, output, local_verification=False, source_revision=N
                      "requiresUnreleasedCustomerSdk": False,
                      "requiredCustomerSdkCapabilities": capabilities,
                      "customerEvidenceHelper": "customer-run-evidence.py"}
-    compatibility = {**(packaging.LOCAL_COMPATIBILITY if local_verification else {
-                         **packaging.COMPATIBILITY, "platform": platform_release.removeprefix("v")}),
-                     "javaSdk": "0.4.5", "javaSdkArtifact": "ai.astraform:sdk-java"}
-    if local_verification and capabilities:
-        compatibility["platform"] = "unreleased-local-capabilities"
+    compatibility = packaging.starter_compatibility(platform_release, capabilities, uses_java=True)
     required_platform = {"completionPolicy.requireCustomerFinish": finish} if finish_present else {}
     if domain_present:
         required_platform["domainId"] = configuration["domainId"]
@@ -79,10 +75,7 @@ def package(version, images, output, local_verification=False, source_revision=N
     return packaging.package_bundle(version, images, output, source_revision, files,
         f"astraform-marketing-{scenario}-starter-{version}",
         compatibility, "astraform.marketing-starter.bundle.v1", local_verification, configuration,
-        required_platform or None,
-        "Local compatibility records current source dependency targets: Java SDK 0.4.5, Python SDK 0.3.5 and contracts 1.2.3. Actual image contents require separate installed-package verification against the recorded image IDs. Python SDK 0.3.5 preserves explicit launch.domainId and native customer completion. The selected platform must implement each declared capability; publishing an SDK does not add platform behavior."
-        if local_verification else
-        f"Declared compatibility requires Astraform Platform {platform_release}, Java SDK 0.4.5, Python SDK 0.3.5 and contracts 1.2.3. Use the images in image-lock.json and check that your platform supports the capabilities in starter-config.json.")
+        required_platform or None)
 
 
 def main():

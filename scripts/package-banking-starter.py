@@ -22,8 +22,8 @@ FILES = {
     "bank-backend.input.schema.json": "banking-advice-agent/bank-backend.input.schema.json",
     "scenario.json": "banking-advice-agent/issued-statement-configuration.json",
 }
-COMPATIBILITY = {"pythonSdk": "0.3.5", "pythonSdkPackage": "astraform-sdk", "contracts": "1.2.3"}
-LOCAL_COMPATIBILITY = {"platform": "0.2.0", "pythonSdk": "0.3.5", "pythonSdkPackage": "astraform-sdk", "contracts": "1.2.3"}
+COMPATIBILITY = {"pythonSdk": "0.3.6", "pythonSdkPackage": "astraform-sdk", "contracts": "1.2.6"}
+JAVA_COMPATIBILITY = {"javaSdk": "0.4.6", "javaSdkArtifact": "ai.astraform:sdk-java"}
 IMAGE_VARIABLES = {"banking": "BANKING_IMAGE", "advice": "ADVICE_IMAGE", "postgres": "POSTGRES_IMAGE"}
 DIGEST_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 TAGGED_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
@@ -52,6 +52,17 @@ def declared_platform_release(local_verification, platform_release, required_cap
         require(numbers >= minimum,
                 f"{capability} requires platform v{'.'.join(map(str, minimum))} or later")
     return platform_release
+
+
+def starter_compatibility(platform_release, capabilities, *, uses_java):
+    if platform_release:
+        platform = platform_release.removeprefix("v")
+    else:
+        platform = "unreleased-local-capabilities" if capabilities else "0.2.0"
+    compatibility = {**COMPATIBILITY, "platform": platform}
+    if uses_java:
+        compatibility.update(JAVA_COMPATIBILITY)
+    return compatibility
 
 
 def file_hash(path):
@@ -125,7 +136,7 @@ def write_json(path, value):
 
 def package_bundle(version, images, output, source_revision, files, bundle_name,
                    compatibility, schema_version, local_verification=False,
-                   configuration=None, required_platform=None, compatibility_meaning=None):
+                   configuration=None, required_platform=None):
     """One deterministic archive writer shared by the existing sample starters."""
     require(re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version),
             "version must be an explicit release version such as v0.2.0 or v0.2.0-local.1")
@@ -186,8 +197,12 @@ def package_bundle(version, images, output, source_revision, files, bundle_name,
         }
         if required_platform:
             manifest["requiredPlatform"] = required_platform
-        if compatibility_meaning:
-            manifest["compatibilityMeaning"] = compatibility_meaning
+        manifest["compatibilityMeaning"] = (
+            "These versions describe the source checkout. Check the installed image IDs separately."
+            if local_verification else
+            "Use the images in image-lock.json with the versions listed in compatibility. "
+            "Check that your platform supports the capabilities in starter-config.json."
+        )
         if local_verification:
             manifest.update(localVerificationOnly=True, localImageIds=local_ids,
                 sourceRevisionMeaning="Baseline checkout commit only; uncommitted operator-file hashes and installed image IDs identify this local candidate.")
@@ -250,11 +265,7 @@ def package(version, images, output, local_verification=False, source_revision=N
         "requiresUnreleasedCustomerSdk": False,
         "requiredCustomerSdkCapabilities": (["completionPolicy.requireCustomerFinish"] if finish_present else []) + (["domainId"] if domain_present else []),
     }
-    compatibility = {**(LOCAL_COMPATIBILITY if local_verification else {
-                         **COMPATIBILITY, "platform": platform_release.removeprefix("v")}),
-                     **({"javaSdk": "0.4.5", "javaSdkArtifact": "ai.astraform:sdk-java"} if bank == "java" else {})}
-    if local_verification and capabilities:
-        compatibility["platform"] = "unreleased-local-capabilities"
+    compatibility = starter_compatibility(platform_release, capabilities, uses_java=bank == "java")
     required_platform = {"completionPolicy.requireCustomerFinish": finish} if finish_present else {}
     if domain_present:
         required_platform["domainId"] = configuration["domainId"]
@@ -266,12 +277,8 @@ def package(version, images, output, local_verification=False, source_revision=N
                    else f"astraform-{bank}-banking-{scenario}-starter-{version}")
     return package_bundle(version, images, output, source_revision, files, bundle_name,
                           compatibility, "astraform.banking-starter.bundle.v1", local_verification,
-                          configuration, required_platform or None,
-                          "Local compatibility records current source dependency targets: Python SDK 0.3.5, contracts 1.2.3 and Java SDK 0.4.5 when selected. Actual image contents require separate installed-package verification against the recorded image IDs. Python SDK 0.3.5 preserves explicit launch.domainId and native customer completion. The selected platform must implement each declared capability; publishing an SDK does not add platform behavior. See starter-config.json requiredCustomerSdkCapabilities."
-                          if local_verification else
-                          f"Declared compatibility requires Astraform Platform {platform_release}, Python SDK 0.3.5, contracts 1.2.3"
-                          + (" and Java SDK 0.4.5" if bank == "java" else "")
-                          + ". Use the images in image-lock.json and check that your platform supports the capabilities in starter-config.json.")
+                          configuration, required_platform or None)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
