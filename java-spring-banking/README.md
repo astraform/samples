@@ -1,14 +1,14 @@
 # Java Spring Banking Domain Provider
 
-This source checkout uses published `ai.astraform:sdk-java:0.4.5` from Maven
-Central and `astraform-sdk==0.3.5` from PyPI, with published contracts 1.2.3.
+This source checkout uses published `ai.astraform:sdk-java:0.4.6` from Maven
+Central and `astraform-sdk==0.3.6` from PyPI, with published contracts 1.2.6.
 Existing samples v0.2.0 images and archives retain Java 0.4.4/Python 0.3.4 and
 their original package names.
 
 Standalone Java/Spring reference provider for `remote-domain.v1`.
 
-The provider uses published `ai.astraform:sdk-java:0.4.5`
-and [contract bundle 1.2.3](https://github.com/astraform/contracts/releases/tag/v1.2.3).
+The provider uses published `ai.astraform:sdk-java:0.4.6`
+and [contract bundle 1.2.6](https://github.com/astraform/contracts/releases/tag/v1.2.6).
 Its existing SDK controller delegates banking operations to
 `BankingRemoteDomainService`; the SDK supplies the protocol models, manifest
 builder and conformance validation. The banking database, statement calculations
@@ -155,7 +155,7 @@ schemas. The provider advertises and validates the MCP output schema.
 
 ### Native monthly events against the bank database
 
-The `remote-domain.native-reference-state.v1` profile in contract bundle 1.2.3
+The `remote-domain.native-reference-state.v1` profile in contract bundle 1.2.6
 connects monthly statement events to these authoritative records. Enable it
 explicitly after building the service with `mvn -B -ntp package -DskipTests`:
 
@@ -170,7 +170,7 @@ java -jar target/java-spring-banking.jar --server.port=8098
 The profile property defaults to `remote-domain.native-state-transform.v1`, preserving
 the earlier checkpoint-only deployment. These are distinct manifest profiles.
 Prepare and `domain-system-work-window` retain their existing SDK endpoints. The
-[released reference profile](https://github.com/astraform/contracts/blob/v1.2.3/remote-domain/v1/profiles/native-reference-state/README.md)
+[released reference profile](https://github.com/astraform/contracts/blob/v1.2.6/remote-domain/v1/profiles/native-reference-state/README.md)
 defines the contract, declared through the SDK's `nativeReferenceState(...)`
 manifest builder. Customer account reads use the bank's `/mcp` endpoint; this
 profile does not advertise the checkpoint-only account tool described below.
@@ -214,8 +214,8 @@ record. Static, unowned seeded records still support the original unguarded read
 These scheduled bank updates do not enable customer-selected write tools.
 
 The pure-state profile remains separate compatibility behavior. Its snapshots and
-scheduled changes never become this database's authoritative records. Shared-run
-population/capacity, broader banking work and customer-selected writes remain open.
+scheduled changes never become this database's authoritative records. This
+example does not demonstrate shared-run capacity or customer-selected writes.
 
 ## Customer Decision Trigger Policy
 
@@ -274,10 +274,10 @@ this policy alone does not make the customer act.
 - Maven 3.9+
 - Spring Boot `4.1.0`
 - Native Jackson 3
-- `ai.astraform:sdk-java:0.4.5`
-- `ai.astraform:conformance-java:0.4.5` (test dependency)
+- `ai.astraform:sdk-java:0.4.6`
+- `ai.astraform:conformance-java:0.4.6` (test dependency)
 
-Both SDK dependencies share `remote-domain.sdk.version` in `pom.xml` and
+Both SDK dependencies share `astraform.sdk.version` in `pom.xml` and
 resolve from Maven Central. Building the SDK from a sibling checkout is unnecessary.
 
 ## Run
@@ -440,8 +440,8 @@ is not a provider-hosted receipt service or an exactly-once promise for remote
 banking actions. Native calls pin `X-Astraform-Expected-Provider-Revision` and
 verify the echoed `X-Astraform-Provider-Revision` as well as manifest identity.
 
-The [released checkpoint profile](https://github.com/astraform/contracts/blob/v1.2.3/remote-domain/v1/profiles/native-state-transform/README.md)
-and its tool schema are included in Java SDK 0.4.5. The sample uses the SDK's
+The [released checkpoint profile](https://github.com/astraform/contracts/blob/v1.2.6/remote-domain/v1/profiles/native-state-transform/README.md)
+and its tool schema are included in Java SDK 0.4.6. The sample uses the SDK's
 `nativeStateTransform(...)` and `readOnlyCustomerTool(...)` builders through the
 SDK controller.
 The existing conformance test covers the default legacy configuration. Validate

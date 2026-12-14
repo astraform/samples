@@ -20,7 +20,7 @@
     <properties>
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <remote-domain.sdk.version>0.4.5</remote-domain.sdk.version>
+        <astraform.sdk.version>0.4.6</astraform.sdk.version>
     </properties>
 
     <dependencies>
@@ -67,7 +67,7 @@
         <dependency>
             <groupId>ai.astraform</groupId>
             <artifactId>sdk-java</artifactId>
-            <version>${remote-domain.sdk.version}</version>
+            <version>${astraform.sdk.version}</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
@@ -76,7 +76,7 @@
         <dependency>
             <groupId>ai.astraform</groupId>
             <artifactId>conformance-java</artifactId>
-            <version>${remote-domain.sdk.version}</version>
+            <version>${astraform.sdk.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

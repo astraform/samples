@@ -1,12 +1,12 @@
 # Python FastAPI Banking Domain Provider
 
-This source checkout uses published `ai.astraform:sdk-java:0.4.5` from Maven
-Central and `astraform-sdk==0.3.5` from PyPI, with published contracts 1.2.3.
+This source checkout uses published `ai.astraform:sdk-java:0.4.6` from Maven
+Central and `astraform-sdk==0.3.6` from PyPI, with published contracts 1.2.6.
 Existing samples v0.2.0 images and archives retain Java 0.4.4/Python 0.3.4 and
 their original package names.
 
 Python banking reference implementation for `remote-domain.v1`, targeting
-Python SDK `0.3.5` and shared contract bundle `1.2.3`. The SDK resolves from
+Python SDK `0.3.6` and shared contract bundle `1.2.6`. The SDK resolves from
 PyPI; this sample does not require an editable checkout of the SDK or access
 to Astraform's platform source. Select a platform matching the scenario's
 capabilities as described in the [shared banking guide](../banking-advice-agent/README.md).
@@ -30,8 +30,8 @@ prepopulated accounts and monthly credit-card statements; it does not imply all
 Java banking behavior or shared-run population capacity is implemented.
 
 Use the checked-in registry lock with `uv sync --locked` to install
-`astraform-sdk==0.3.5`. Do not install it alongside the old SDK distribution;
-they provide the same import packages. See
+`astraform-sdk==0.3.6`. Remove the old SDK distribution first because both
+provide the same import packages. See
 [SDK dependency setup](../README.md#sdk-development).
 
 ## Native customer simulation with a separate bank database
@@ -101,7 +101,7 @@ for both providers. Keep personas, goals, seed records and limits the same; chan
 the bank URL and the deployment's MCP/domain/A2A bindings. The
 [Python endpoint setup](../banking-advice-agent/README.md#python-banking-endpoint-bindings)
 provides the complete binding properties and matching partner startup command.
-The setup helper uses the platform client included in the Astraform SDK, alongside domain authoring. Both are included in `astraform-sdk==0.3.5`. Conformance remains separate validation
+The setup helper uses the platform client included in the Astraform SDK, alongside domain authoring. Both are included in `astraform-sdk==0.3.6`. Conformance remains separate validation
 tooling. See [SDK dependency setup](../README.md#sdk-development).
 
 These bindings go in the extracted platform bundle's `private/runtime.properties`;
@@ -265,8 +265,8 @@ when the variable is unset.
 
 Schema-backed conformance run:
 
-The commands below install the [SDK](https://pypi.org/project/astraform-sdk/0.3.5/)
-and [conformance tool](https://pypi.org/project/astraform-conformance/0.3.5/)
+The commands below install the [SDK](https://pypi.org/project/astraform-sdk/0.3.6/)
+and [conformance tool](https://pypi.org/project/astraform-conformance/0.3.6/)
 from PyPI. Prebuilt images can contain a different SDK version. Record the
 running provider's source revision or image digest separately from the tool version.
 
@@ -275,7 +275,7 @@ cd python-fastapi-banking
 python3 -m venv .venv-conformance
 . .venv-conformance/bin/activate
 pip install -e '.[test]'
-pip install 'astraform-conformance==0.3.5'
+pip install 'astraform-conformance==0.3.6'
 # Start the selected provider image by its actual digest on localhost:8092.
 mkdir -p build
 remote-domain-conformance \
