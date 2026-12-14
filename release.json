@@ -4,49 +4,49 @@
   "starters": [
     {
       "name": "python-banking",
-      "packagingRevision": "76787e92b61319af43773208f336484a32c27406",
-      "sourceRevision": "3322daf5744d417aa1e9b0421e863c1e7f834632",
+      "packagingRevision": "bf10ad216c387d6ea99ba62188df30ad8c4d326a",
+      "sourceRevision": "bf10ad216c387d6ea99ba62188df30ad8c4d326a",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
       "images": {
-        "banking": "ghcr.io/astraform/samples-banking-starter-bank@sha256:34ab87a5a7f490b43b1426ad08480076f2580847dd50f5347694889daca0d559",
-        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:2df33573ab14b20b270222f92b2bacac425cef31563e066664a76cc24c43056b",
+        "banking": "ghcr.io/astraform/samples-banking-starter-bank@sha256:75119cf9fa92bc803ab9b10308f5d16dc91a345e43e5d31489fcd6195189cae0",
+        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:df2878d650bc38da147aac2fc3f02f275788425c1243b0199c3c310a1e1e4f59",
         "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
       },
-      "archiveSha256": "48d769047f22e98be679f8efd05d90f74d90347a4b1500a9d62018d7adc49a40",
+      "archiveSha256": "f90f19ba44bf5bff4436ce02d4e73e3d0268e5f43f53b3a55151869e58425112",
       "bank": "python"
     },
     {
       "name": "java-banking",
-      "packagingRevision": "76787e92b61319af43773208f336484a32c27406",
-      "sourceRevision": "3322daf5744d417aa1e9b0421e863c1e7f834632",
+      "packagingRevision": "bf10ad216c387d6ea99ba62188df30ad8c4d326a",
+      "sourceRevision": "bf10ad216c387d6ea99ba62188df30ad8c4d326a",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "issued",
       "images": {
-        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:76452f72bfb20e45a78c65c1cf91cfdf01a91dce3ff40e2590b91a6ab4b2dae1",
-        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:2df33573ab14b20b270222f92b2bacac425cef31563e066664a76cc24c43056b",
+        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:45faf9b4f5ccedb5939a608b899783fa0a68472f146d4cb001b727c5753f5ce5",
+        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:df2878d650bc38da147aac2fc3f02f275788425c1243b0199c3c310a1e1e4f59",
         "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
       },
-      "archiveSha256": "7530502193b71e651163247e2204c5902453cbc4ad82b71bae2954808e43aa2b",
+      "archiveSha256": "de7421c07c17e97a74198d0e3882d05374e1b35ea969b7941eea89980a69fd98",
       "bank": "java"
     },
     {
       "name": "java-monthly-banking",
-      "packagingRevision": "76787e92b61319af43773208f336484a32c27406",
-      "sourceRevision": "3322daf5744d417aa1e9b0421e863c1e7f834632",
+      "packagingRevision": "bf10ad216c387d6ea99ba62188df30ad8c4d326a",
+      "sourceRevision": "bf10ad216c387d6ea99ba62188df30ad8c4d326a",
       "packager": "scripts/package-banking-starter.py",
       "scenario": "monthly",
       "images": {
-        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:76452f72bfb20e45a78c65c1cf91cfdf01a91dce3ff40e2590b91a6ab4b2dae1",
-        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:2df33573ab14b20b270222f92b2bacac425cef31563e066664a76cc24c43056b",
+        "banking": "ghcr.io/astraform/samples-java-spring-banking@sha256:45faf9b4f5ccedb5939a608b899783fa0a68472f146d4cb001b727c5753f5ce5",
+        "advice": "ghcr.io/astraform/samples-banking-starter-advice@sha256:df2878d650bc38da147aac2fc3f02f275788425c1243b0199c3c310a1e1e4f59",
         "postgres": "postgres@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d"
       },
-      "archiveSha256": "4defd4876e613c2747926040b3cede35f80e6883dc70a62299d66185285dc027",
+      "archiveSha256": "c0d77d3a810a15afdd5e6222f1f40fcc062630554ea22bcdb4491471c1396e39",
       "bank": "java"
     },
     {
       "name": "scheduled-marketing",
-      "packagingRevision": "76787e92b61319af43773208f336484a32c27406",
+      "packagingRevision": "bf10ad216c387d6ea99ba62188df30ad8c4d326a",
       "sourceRevision": "0cbbe141f35f401d0484ce4fbfeb4b6f499f72bf",
       "packager": "scripts/package-marketing-starter.py",
       "scenario": "scheduled",
@@ -55,7 +55,7 @@
         "agency": "ghcr.io/astraform/samples-marketing-ops-creative-agency@sha256:e00926fc9f926ece2d0110a8fed44d9b5411ea3d97bb984e51984d11fa74c67e",
         "tools": "ghcr.io/astraform/samples-banking-starter-advice@sha256:285cc689bdd00faa7ad32f91baabbe9653d61a1416007e6e2f2b8c762679844f"
       },
-      "archiveSha256": "99f248283f2df8190b47173ecdf731e08d28c61617d3cb325170cceba3553de2"
+      "archiveSha256": "0d4bc199b0849d442f1c63248d7ae31f348ba5f668c266cc7810ee1ccffd7a1f"
     }
   ]
 }
