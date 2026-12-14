@@ -30,8 +30,7 @@ class SamplesPrepareTest(unittest.TestCase):
         self.packaging_revision = "b" * 40
         self.source_revision = "a" * 40
         self.release_revision = "c" * 40
-        self.configuration = {"version": "v0.2.0", "publicationReady": True,
-                              "platformRelease": "v0.3.0", "starters": [
+        self.configuration = {"version": "v0.2.0", "platformRelease": "v0.3.0", "starters": [
             self.starter("python-issued", release.BANKING_PACKAGER, "issued", "python"),
             self.starter("java-issued", release.BANKING_PACKAGER, "issued", "java"),
             self.starter("java-monthly", release.BANKING_PACKAGER, "monthly", "java"),
@@ -125,8 +124,7 @@ class SamplesPrepareTest(unittest.TestCase):
             self.assertEqual(release.digest(self.output / asset), checksum)
 
     def test_historical_v010_selection_omits_new_packager_flags(self):
-        self.configuration = {"version": "v0.1.0", "publicationReady": True,
-                              "starters": [self.configuration["starters"][0]]}
+        self.configuration = {"version": "v0.1.0", "starters": [self.configuration["starters"][0]]}
         for key in ("bank", "scenario"):
             self.configuration["starters"][0].pop(key)
         (self.root / "docs/releases/v0.1.0.md").write_text("Historical release\n")
@@ -182,10 +180,9 @@ class SamplesPrepareTest(unittest.TestCase):
         self.configuration["starters"][-1]["images"]["agency"] = "ghcr.io/astraform/agency:latest"
         self.assert_invalid_before_effects("digest-pinned")
 
-    def test_draft_placeholder_selection_never_reaches_git(self):
-        self.configuration["publicationReady"] = False
-        self.configuration["starters"][0]["archiveSha256"] = "REPLACE_AFTER_REVIEW"
-        self.assert_invalid_before_effects("release.json is not ready")
+    def test_empty_selection_never_reaches_git(self):
+        self.configuration["starters"] = []
+        self.assert_invalid_before_effects("Select at least one reviewed starter")
 
     def test_existing_or_dangling_output_is_refused_before_git(self):
         self.output.mkdir()
@@ -233,10 +230,9 @@ class SamplesReleaseTest(unittest.TestCase):
             checksum.write_text(f"{release.digest(archive)}  {archive.name}\n")
             for path in (archive, checksum):
                 assets[path.name] = release.digest(path)
-        self.manifest = {"version": "v0.1.0", "publicationReady": True, "releaseCommit": self.revision,
+        self.manifest = {"version": "v0.1.0", "releaseCommit": self.revision,
                          "assets": assets, "releaseNotesSha256": release.digest(self.notes)}
-        self.manifest_path = self.directory / "release-manifest.json"
-        release.write_json(self.manifest_path, self.manifest)
+        release.write_json(self.directory / "release-manifest.json", self.manifest)
         self.commands = []
         self.corrupt_download = False
 
@@ -276,26 +272,15 @@ class SamplesReleaseTest(unittest.TestCase):
             release.publish(self.directory)
         github.assert_not_called()
 
-    def test_unready_release_selection_never_fetches_or_packages(self):
-        release.write_json(self.directory / "release.json", {
-            "version": "v0.1.0", "publicationReady": False, "starters": [],
-        })
-        with patch.object(release, "ROOT", self.directory), \
-                patch.object(release, "run") as command, \
-                self.assertRaisesRegex(ValueError, "release.json is not ready"):
-            release.prepare(self.directory / "output")
-        command.assert_not_called()
-        self.assertFalse((self.directory / "output").exists())
-
-    def test_unready_candidate_never_reaches_github(self):
-        self.manifest["publicationReady"] = False
-        release.write_json(self.manifest_path, self.manifest)
-        with patch.object(release, "github_exists") as github, \
-                patch.object(release, "run") as command, \
-                self.assertRaisesRegex(ValueError, "not marked ready"):
-            release.publish(self.directory)
-        github.assert_not_called()
-        command.assert_not_called()
+    def test_publish_requires_main_and_matching_commit_before_github_access(self):
+        for override, message in (({"GITHUB_REF": "refs/heads/dev"}, "main branch"),
+                                  ({"GITHUB_SHA": "b" * 40}, "exact workflow commit")):
+            with self.subTest(override=override), patch.dict(os.environ, override), \
+                    patch.object(release, "github_exists") as github, \
+                    patch.object(release, "run") as command, self.assertRaisesRegex(ValueError, message):
+                release.publish(self.directory)
+            github.assert_not_called()
+            command.assert_not_called()
 
     def test_existing_release_or_tag_is_never_overwritten(self):
         for existing in ([True], [False, True]):

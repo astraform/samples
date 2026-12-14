@@ -41,7 +41,7 @@ def write_json(path, value):
 def reviewed_starters(configuration):
     """Validate every public selection before fetching source or creating output."""
     require(isinstance(configuration, dict), "release.json must be an object")
-    require(set(configuration) <= {"version", "publicationReady", "platformRelease", "starters"},
+    require(set(configuration) <= {"version", "platformRelease", "starters"},
             "Unknown release setting; use the reviewed starter selectors")
     platform = configuration.get("platformRelease")
     if "platformRelease" in configuration:
@@ -111,8 +111,6 @@ def prepare(output):
     require(isinstance(configuration, dict), "release.json must be an object")
     version = configuration["version"]
     require(isinstance(version, str) and VERSION.fullmatch(version), "Use one samples version: vMAJOR.MINOR.PATCH")
-    require(configuration.get("publicationReady") is True,
-            "release.json is not ready: select the verified image digests, public packaging revision and reviewed archive SHA-256 first")
     starters = reviewed_starters(configuration)
     notes = ROOT / "docs/releases" / f"{version}.md"
     require(notes.is_file(), f"Missing shared release notes: {notes.name}")
@@ -125,8 +123,7 @@ def prepare(output):
         staging = Path(temporary)
         assets = staging / "assets"
         assets.mkdir()
-        manifest = {"version": version, "publicationReady": True,
-                    "releaseCommit": release_revision, "assets": {}, "starters": []}
+        manifest = {"version": version, "releaseCommit": release_revision, "assets": {}, "starters": []}
         if "platformRelease" in configuration:
             manifest["platformRelease"] = configuration["platformRelease"]
         for index, (starter, selectors, expected_archive) in enumerate(starters):
@@ -190,7 +187,6 @@ def publish(directory):
     manifest = json.loads(manifest_path.read_text())
     version = manifest["version"]
     require(isinstance(version, str) and VERSION.fullmatch(version), "Invalid samples release version")
-    require(manifest.get("publicationReady") is True, "Candidate is not marked ready for publication")
     require(os.environ.get("GITHUB_REF") == "refs/heads/main", "Publish from the reviewed main branch")
     require(manifest["releaseCommit"] == os.environ.get("GITHUB_SHA")
             and REVISION.fullmatch(manifest["releaseCommit"]), "Candidate must come from this exact workflow commit")
