@@ -1,8 +1,9 @@
 # Banking starter
 
-These instructions describe samples **v0.2.3**, targeting **Platform v0.4.0**,
-published **`ai.astraform:sdk-java:0.4.5`**, **`astraform-sdk==0.3.5`** and
-**contracts 1.2.3** where applicable. Use the manifest and pinned images from your selected archive.
+Use `bundle-manifest.json` and `image-lock.json` from your archive for the
+exact compatibility requirements and images. This guide covers **v0.2.3**
+with **Platform v0.4.0**, **`ai.astraform:sdk-java:0.4.6`** for Java banking,
+**`astraform-sdk==0.3.6`** and **contracts 1.2.6**.
 
 The v0.2.3 launcher prints a shorter summary and keeps detailed requests and results in the directory you select with `--output`. If you use v0.2.1 or v0.2.2, keep that archive's image pins and follow its bundled guide. Older launchers can print full requests and results.
 
@@ -15,7 +16,7 @@ Download the platform and one published starter archive, verify their checksums,
 
 ## Choose a banking scenario
 
-| Variant | Archive | Behavior |
+| Variant | Example filename for v0.2.3 | Behavior |
 | --- | --- | --- |
 | Python issued | `astraform-banking-starter-v0.2.3.tar.gz` | Explain an existing January statement using the Python bank. |
 | Java issued | `astraform-java-banking-issued-starter-v0.2.3.tar.gz` | The same enquiry using the Java bank. |
@@ -29,9 +30,14 @@ The monthly scenario starts on 15 January and retains participation through 2 Ap
 
 ## Download and extract
 
-Find v0.2.3 under [samples releases](https://github.com/astraform/samples/releases) and download your selected archive and its matching `.sha256` file. If they are unavailable, use the [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2) and their bundled instructions. Keep the starter beside the separately extracted [Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
+Choose a published version under [samples releases](https://github.com/astraform/samples/releases)
+and download the archive for your scenario and its matching `.sha256` file.
+For the [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2),
+use the filenames ending in `-v0.2.2.tar.gz` and follow the bundled guide.
+Keep the starter beside the separately extracted
+[Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
 
-Set `archive` to the exact file you downloaded:
+Replace the example filename with the exact name of your download.
 
 ```sh
 archive=astraform-banking-starter-v0.2.3.tar.gz
@@ -308,7 +314,7 @@ The launcher creates a fresh bank context, discovers the actual MCP descriptor a
 
 ### Compatibility
 
-Use the releases recorded by the selected archive. Issued banking's strict-FINISH behavior requires Platform v0.3.0 or later, and its explicit `domainId` raises the requirement to v0.4.0. The monthly scenario requires retained-participation support. Published Python 0.3.5 and Java 0.4.5 preserve the fields used by these starters. Publishing or installing an SDK does not upgrade platform images.
+Issued banking's strict-FINISH behavior requires Platform v0.3.0 or later, and its explicit `domainId` raises the requirement to v0.4.0. The monthly scenario requires retained-participation support. Installing a newer SDK does not upgrade platform images.
 
 Older Python SDK 0.3.2 cannot preserve an explicit `requireCustomerFinish` field; do not substitute it for the issued launcher. The historical Samples v0.1.0 archive targets Platform v0.2.0 and Python 0.3.2 instead; follow that archive's own guide and manifest. Initialization never upgrades platform images or silently removes a completion criterion.
 
@@ -344,7 +350,14 @@ The container launcher uses Python even when the bank provider is Java. To let J
 
 This seeds one bank context and discovers the scoped MCP descriptor. It writes `runs/java-prepared/prepared-scenario.json` with top-level `catalog` and `launch` objects, plus setup receipts. Preparation writes partner-bank data but makes no Catalog create/publish or Journey launch request and invokes no customer model. Use a new empty directory for each intentional preparation.
 
-Use the [Java client and SDK setup guide](https://astraform.ai/docs/starters/java-banking/#java-sdk-client) with published `ai.astraform:sdk-java:0.4.5`; check that the client POM uses this coordinate instead of the older SDK artifact name. Pass the prepared banking JSON to `FirstSimulation launch SCENARIO OUTPUT`; do not replace it with the generic returns scenario. The scenario path is its absolute host path, such as `/absolute/path/to/starter/runs/java-prepared/prepared-scenario.json`, rather than the container path `/runs/java-prepared`.
+Follow the [Java client and SDK setup guide](https://astraform.ai/docs/starters/java-banking/#java-sdk-client).
+To match the current samples source, set the client POM dependency to
+`ai.astraform:sdk-java:0.4.6`. This changes only the client you build locally.
+Pass the prepared banking JSON to `FirstSimulation launch SCENARIO OUTPUT`.
+Use its absolute host path, such as
+`/absolute/path/to/starter/runs/java-prepared/prepared-scenario.json`.
+The container path `/runs/java-prepared` and the generic returns scenario
+are unsuitable for this launch.
 
 Set `ASTRAFORM_API_BASE` to the platform's deployment origin without `/api`. Choose a separate Java output directory that does not yet exist, such as `first-run`; do not create it in advance. The Java client validates typed field preservation before Catalog writes. Use its inspect/resume commands with the original saved directory and identities after an uncertain response; do not prepare or launch a replacement. The downloadable Java client is separate from the starter archive and requires JDK 21+ and Maven on the host.
 

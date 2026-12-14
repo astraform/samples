@@ -1,9 +1,9 @@
 # Marketing starter
 
-These instructions describe the samples **v0.2.3** scheduled-marketing starter
-for **Platform v0.4.0**, using published **`ai.astraform:sdk-java:0.4.5`**,
-**`astraform-sdk==0.3.5`** and **contracts 1.2.3**. Use the selected archive's
-compatibility manifest and pinned images.
+Use `bundle-manifest.json` and `image-lock.json` from your archive for the
+exact compatibility requirements and images. This guide covers **v0.2.3**
+with **Platform v0.4.0**, **`ai.astraform:sdk-java:0.4.6`**,
+**`astraform-sdk==0.3.6`** and **contracts 1.2.6**.
 
 The v0.2.3 launcher prints a shorter summary and keeps detailed requests and
 results in the directory you select with `--output`. Older launchers can print
@@ -65,14 +65,15 @@ Keep confidential approval rules and real client briefs out of that file.
 
 ## Download and extract
 
-Find v0.2.3 under [samples releases](https://github.com/astraform/samples/releases).
-Download `astraform-marketing-scheduled-starter-v0.2.3.tar.gz` and its matching
-`.sha256` file. If they are unavailable, use the
-[v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2)
-and their bundled instructions. Keep the starter beside the separately extracted
+Choose a published version under [samples releases](https://github.com/astraform/samples/releases)
+and download the scheduled marketing archive and its matching `.sha256` file.
+For the [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2),
+use `astraform-marketing-scheduled-starter-v0.2.2.tar.gz` and its bundled guide.
+Keep the starter beside the separately extracted
 [Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
 
-From the download directory, verify the checksum before extracting the archive.
+From the download directory, replace the example filename with the exact name
+of your download and verify the checksum before extraction.
 On Linux, you can use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
