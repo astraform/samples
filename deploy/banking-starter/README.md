@@ -162,9 +162,9 @@ configuration = json.load(open("starter-config.json"))
 if (configuration.get("bankImplementation"), configuration.get("scenario")) != ("java", "monthly"):
     raise SystemExit("Use the Java monthly starter for this procedure")
 PY
-  for path in .env private runs; do
-    if [ -e "$path" ]; then
-      printf 'Use a fresh starter extraction; preserving %s\n' "$path" >&2
+  for candidate in .env private runs; do
+    if [ -e "$candidate" ]; then
+      printf 'Use a fresh starter extraction; preserving %s\n' "$candidate" >&2
       exit 1
     fi
   done
