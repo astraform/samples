@@ -1,7 +1,7 @@
 # Marketing Operations Domain Provider
 
-This source checkout uses published `ai.astraform:sdk-java:0.4.5` from Maven
-Central and `astraform-sdk==0.3.5` from PyPI, with published contracts 1.2.3.
+This source checkout uses published `ai.astraform:sdk-java:0.4.6` from Maven
+Central and `astraform-sdk==0.3.6` from PyPI, with published contracts 1.2.6.
 Existing samples v0.2.0 images and archives retain Java 0.4.4/Python 0.3.4 and
 their original package names.
 
@@ -23,9 +23,9 @@ policies, population catalogs and Scenario Lab evidence. The companion owns
 its A2A endpoint and collaboration behavior. In LLM mode, that model chooses
 both the advice and its disposition; neither performs the provider's business work.
 
-It uses public Java SDK and conformance artifacts **0.4.5** plus ordinary
+It uses public Java SDK and conformance artifacts **0.4.6** plus ordinary
 Spring dependencies. Both artifacts resolve from Maven Central.
-They use published shared contract release **1.2.3**. Building a sibling SDK checkout is
+They use published shared contract release **1.2.6**. Building a sibling SDK checkout is
 unnecessary. The native capability uses the SDK-generated typed profile. Host
 SPI classes are not required in the provider.
 
@@ -141,8 +141,7 @@ co-due items per work window. Unsupported recurrence, timezone, prompt-driven
 work and jitter settings are rejected. The existing legacy tools remain on the
 legacy path; native customer tools/MCP and effectful `post_review_decision` are
 not advertised as supported by this slice. The default mode retains the old
-protocol behavior. Calendar recurrence and the remaining tool capabilities are
-tracked migration work, not retired product features.
+protocol behavior. Calendar recurrence is unavailable in the native sample.
 
 This is a pure checkpoint provider: there is no hidden marketing database read
 or write. It is suitable for the existing per-persona sample; shared campaign
