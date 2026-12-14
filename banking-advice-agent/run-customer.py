@@ -7,6 +7,7 @@ import math
 import re
 import sys
 import os
+import time
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -46,13 +47,65 @@ def bank_request(method, url, body=None):
                          "Check the bank service and seed configuration before retrying.") from None
 
 
+def _retryable_discovery(error):
+    # The Dashboard wraps the capability endpoint's error document in a string.
+    try:
+        detail = json.loads(error.body)
+        if isinstance(detail, dict) and isinstance(detail.get("error"), str):
+            detail = json.loads(detail["error"])
+    except (TypeError, ValueError):
+        return False
+    return (isinstance(detail, dict) and detail.get("retryable") is True
+            and detail.get("code") == "MCP_CAPABILITIES_UNAVAILABLE")
+
+
+def _preflight(operation, *, discovery):
+    try:
+        return operation()
+    except ApiException as error:
+        if error.status != 503:
+            raise
+        if discovery:
+            if not _retryable_discovery(error):
+                raise
+        elif getattr(error.data, "code", None) not in {
+                "AGENT_RUNTIME_EVENT_TIMEOUT", "MCP_CAPABILITIES_UNAVAILABLE",
+                "NATIVE_DOMAIN_CAPABILITIES_UNAVAILABLE", "NATIVE_DOMAIN_PROVIDER_UNAVAILABLE",
+                "AGENT_RUNTIME_UNAVAILABLE"}:
+            raise
+    step = "MCP discovery" if discovery else "Journey preflight"
+    print(f"{step} temporarily unavailable (HTTP 503). Retrying the same request once.", file=sys.stderr)
+    time.sleep(5)
+    return operation()
+
+
+def _bind_launch(template, context, subject):
+    binding = os.environ.get("BANKING_CUSTOMER_BINDING_KEY", "banking")
+    template["toolContexts"] = [{"bindingKey": binding, "contextRef": context, "subjectRef": subject}]
+    partner_target = os.environ.get("BANKING_PARTNER_TARGET_AGENT_KEY")
+    if partner_target:
+        template["partnerTargetAgentKey"] = partner_target
+    if "domain" in template:
+        template["domain"].update({"bindingKey": os.environ.get("BANKING_DOMAIN_BINDING_KEY", "banking-reference"),
+                                   "toolContextBindingKey": binding})
+    for condition in template["completionPolicy"]["partnerResponseConditions"]:
+        if condition["pointer"] == "/bankingContext/subjectRef":
+            condition["oneOf"] = [subject]
+    return template
+
+
+def _select_revision(request, definition, published):
+    request.update({"catalogAgentId": definition["catalogAgentId"],
+                    "catalogRevisionId": published["catalogRevisionId"],
+                    "catalogDefinitionDigest": published["catalogDefinitionDigest"]})
+
+
 def launch(client, api, output, prepare_only=False):
     if prepare_only and output is None:
         raise ValueError("--prepare-only requires --output")
     directory = Path(__file__).resolve().parent
     bank = os.environ.get("BANKING_BACKEND_URL", "http://localhost:8098").rstrip("/")
     binding = os.environ.get("BANKING_CUSTOMER_BINDING_KEY", "banking")
-    domain_binding = os.environ.get("BANKING_DOMAIN_BINDING_KEY", "banking-reference")
     context = os.environ.get("BANKING_CONTEXT_REF", "bank-statement-" + uuid4().hex)
     subject = os.environ.get("BANKING_SUBJECT_REF", "customer-a")
     sample_path = Path(os.environ.get("BANKING_SAMPLE_FILE", directory / "sample-configuration.json"))
@@ -114,8 +167,9 @@ def launch(client, api, output, prepare_only=False):
             + "/customers/" + quote(subject, safe=""), seed)
     evidence.save(output, "bank-seed-response.json", seeded)
 
-    capabilities = json.loads(SimulationEventsApi(client).inspect_public_customer_mcp_capabilities(
-        binding, _request_timeout=60.0).to_json())
+    events = SimulationEventsApi(client)
+    capabilities = json.loads(_preflight(lambda: events.inspect_public_customer_mcp_capabilities(
+        binding, _request_timeout=60.0), discovery=True).to_json())
     evidence.save(output, "capabilities.json", capabilities)
     descriptors = [tool for tool in capabilities["tools"] if tool.get("name") == "get_customer_accounts"]
     if len(descriptors) != 1 or capabilities.get("bindingKey") != binding:
@@ -133,16 +187,7 @@ def launch(client, api, output, prepare_only=False):
              **{key: capabilities[key] for key in binding_fields},
              **{key: descriptor[key] for key in descriptor_fields}}
     catalog["draft"]["tools"] = [grant]
-    launch_request = sample["launchRequestTemplate"]
-    launch_request["toolContexts"] = [{"bindingKey": binding, "contextRef": context, "subjectRef": subject}]
-    partner_target = os.environ.get("BANKING_PARTNER_TARGET_AGENT_KEY")
-    if partner_target:
-        launch_request["partnerTargetAgentKey"] = partner_target
-    if "domain" in launch_request:
-        launch_request["domain"].update({"bindingKey": domain_binding, "toolContextBindingKey": binding})
-    for condition in launch_request["completionPolicy"]["partnerResponseConditions"]:
-        if condition["pointer"] == "/bankingContext/subjectRef":
-            condition["oneOf"] = [subject]
+    launch_request = _bind_launch(template, context, subject)
     if prepare_only:
         # The normal Java SDK caller owns all subsequent Catalog and Journey writes.
         prepared = {"catalog": catalog, "launch": launch_request}
@@ -163,23 +208,56 @@ def launch(client, api, output, prepare_only=False):
         definition["catalogAgentId"], AgentDefinitionPublishRequest.from_dict(publish_request),
         _request_timeout=60.0).to_json())["revision"]
     evidence.save(output, "published.json", published)
-    launch_request.update({"catalogAgentId": definition["catalogAgentId"],
-                           "catalogRevisionId": published["catalogRevisionId"],
-                           "catalogDefinitionDigest": published["catalogDefinitionDigest"]})
+    _select_revision(launch_request, definition, published)
     evidence.save(output, "launch-request.json", launch_request)
     if output is None:
         # Retain a recovery ID even if the launch response never arrives.
         print(f"Launch request ID {launch_request['requestId']}", file=sys.stderr, flush=True)
-    result = json.loads(AgentJourneysApi(client).launch_agent_journey(
-        AgentJourneyLaunchRequest.from_dict(launch_request), _request_timeout=60.0).to_json())
+    return _submit_launch(client, api, output, launch_request)
+
+
+def resume_launch(client, api, output):
+    if any((output / name).exists() for name in ("launch.json", "manifest.json", "run.json")):
+        raise ValueError("This directory already has a run. Use --inspect with its run ID.")
+
+    def read(name):
+        return json.loads((output / name).read_text(encoding="utf-8"))
+
+    try:
+        session = read("session.json")
+        saved = read("launch-request.json")
+        bank = os.environ.get("BANKING_BACKEND_URL", "http://localhost:8098").rstrip("/")
+        if session["apiBase"] != api or session["bankBase"] != bank:
+            raise ValueError("Deployment changed")
+        expected = _bind_launch(session["scenario"]["launchRequestTemplate"],
+                                session["contextRef"], session["subjectRef"])
+        _select_revision(expected, read("created.json"), read("published.json"))
+        if json.dumps(saved, sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise ValueError("Saved request changed")
+    except (KeyError, AttributeError, TypeError, ValueError, OSError):
+        raise ValueError("Expected the original deployment and unchanged launch files in --output.") from None
+    return _submit_launch(client, api, output, saved)
+
+
+def _submit_launch(client, api, output, launch_request):
+    request = AgentJourneyLaunchRequest.from_dict(launch_request)
+    if client.sanitize_for_serialization(request) != launch_request:
+        raise ValueError("The SDK cannot preserve the original launch request.")
+    journeys = AgentJourneysApi(client)
+    result = json.loads(_preflight(lambda: journeys.launch_agent_journey(
+        request, _request_timeout=60.0), discovery=False).to_json())
+    identity = ("requestId", "catalogAgentId", "catalogRevisionId", "catalogDefinitionDigest")
+    if any(result.get(key) != launch_request[key] for key in identity):
+        raise ValueError("Launch response does not match the saved request. Inspect the original request ID.")
+    tool_context = launch_request["toolContexts"][0]
     evidence.save(output, "launch.json", result)
     evidence.save(output, "manifest.json", {"apiBase": api, "runId": result["runId"],
-                                  "catalogAgentId": definition["catalogAgentId"],
-                                  "catalogRevisionId": published["catalogRevisionId"],
+                                  "catalogAgentId": result["catalogAgentId"],
+                                  "catalogRevisionId": result["catalogRevisionId"],
                                   "launchRequestId": launch_request["requestId"],
-                                  "contextRef": context, "subjectRef": subject})
-    print(json.dumps({"catalogAgentId": definition["catalogAgentId"],
-                      "catalogRevisionId": published["catalogRevisionId"],
+                                  "contextRef": tool_context["contextRef"], "subjectRef": tool_context["subjectRef"]})
+    print(json.dumps({"catalogAgentId": result["catalogAgentId"],
+                      "catalogRevisionId": result["catalogRevisionId"],
                       "launch": {"requestId": launch_request["requestId"], "runId": result["runId"]}}, indent=2))
     return result
 
@@ -191,12 +269,16 @@ def main(argv=None):
                         help="Seed the bank and resolve SDK tool grants for a Java caller; do not create or launch a customer")
     parser.add_argument("--wait", action="store_true", help="Wait for this run and its terminal evidence export")
     parser.add_argument("--inspect", metavar="RUN_ID", help="Read an existing run; never seed, create, publish or launch")
+    parser.add_argument("--resume-launch", action="store_true",
+                        help="Submit only the original unconfirmed launch from --output to the same installation")
     parser.add_argument("--timeout", type=float, default=8220, help="Maximum inspection/wait seconds (default: 8220)")
     args = parser.parse_args(argv)
     if args.prepare_only and (args.wait or args.inspect):
         parser.error("--prepare-only cannot be combined with --wait or --inspect")
-    if (args.wait or args.inspect or args.prepare_only) and args.output is None:
-        parser.error("--wait, --inspect and --prepare-only require --output")
+    if args.resume_launch and (args.prepare_only or args.inspect is not None):
+        parser.error("--resume-launch cannot be combined with --prepare-only or --inspect")
+    if (args.wait or args.inspect or args.prepare_only or args.resume_launch) and args.output is None:
+        parser.error("--wait, --inspect, --prepare-only and --resume-launch require --output")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be a positive finite number of seconds")
     api = os.environ.get("ASTRAFORM_API_BASE", "http://localhost:8484").rstrip("/")
@@ -211,7 +293,8 @@ def main(argv=None):
             return 0
         run_id = args.inspect
         if run_id is None:
-            accepted = launch(client, api, args.output)
+            submit = resume_launch if args.resume_launch else launch
+            accepted = submit(client, api, args.output)
             run_id = accepted["runId"] if args.wait else None
         if run_id is not None:
             try:

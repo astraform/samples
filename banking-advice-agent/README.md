@@ -536,7 +536,7 @@ BANKING_BACKEND_URL=http://localhost:8098 \
   python3 run-customer.py
 ```
 
-[`run-customer.py`](run-customer.py) does these steps once:
+For a fresh launch, [`run-customer.py`](run-customer.py) follows these steps.
 
 1. Populate a fresh partner bank context from `bankCustomerSeed` using
    `PUT /api/banking/v1/contexts/{contextRef}/customers/customer-a`.
@@ -544,15 +544,24 @@ BANKING_BACKEND_URL=http://localhost:8098 \
    `SimulationEventsApi.inspect_public_customer_mcp_capabilities` method.
 3. Create and publish the persona with generated `AgentCatalogApi` methods
    `create_agent_definition` and `publish_agent_definition`.
-4. Call `AgentJourneysApi.launch_agent_journey` once for that immutable
+4. Call `AgentJourneysApi.launch_agent_journey` for that immutable
    revision. The script sends no subsequent customer turns or domain operations.
+
+The launcher can retry a recognised temporary HTTP 503 once during tool
+discovery or launch preflight. It keeps the original launch request ID
+and payload. This does not retry a model call.
 
 On acceptance, the launcher in this checkout prints only the Catalog agent and
 revision IDs, `launch.requestId` and `launch.runId`. To keep the full request and
 response, add `--output DIRECTORY` with a fresh, private directory. It contains
 the scenario and bank references, so keep it out of shared logs and source control.
-If the launch response is uncertain, retain the request ID and avoid launching
-again. When you have a run ID, [inspect that run](#inspect-the-outcome).
+If you have a run ID, [inspect that run](#inspect-the-outcome).
+If the launch response was lost and the original directory contains
+`launch-request.json` but no `launch.json`, keep the same deployment,
+database and bindings. Run `python3 run-customer.py --resume-launch --output DIRECTORY`
+with those same environment settings. It submits the saved request without
+repeating bank setup or publication. This can start the simulation if the
+Platform never accepted the original request.
 
 `ASTRAFORM_API_BASE` retains a development default of `http://localhost:8484`.
 Set it explicitly to the released bundle origin, `http://localhost:8084`, as in
@@ -573,9 +582,8 @@ examples do not match this January scenario.
 independent simulation needs its own bank state: an attached context belongs to
 one domain execution and cannot be reused by a second run. Identical setup
 requests are idempotent, but that does not reset advanced accounts. An explicit
-context override must name a fresh context. Each script invocation publishes
-and launches a new Astraform customer; these remain separate single-customer
-runs, not proof of a shared multi-customer platform run.
+context override must name a fresh context. Each fresh launch publishes
+and launches a new Astraform customer in a separate single-customer run.
 
 ## An issued statement and a payment budget
 
@@ -635,8 +643,8 @@ Boolean. Python SDK 0.3.6 supplies this native client support.
 Platform v0.2.0 still lacks the required stopping behavior.
 The launcher checks raw type and typed round-trip fidelity before bank seeding or
 create/publish/launch writes, then uses the normal generated Agent Journey API.
-It never manually inserts a JSON extension, drops the value, retries a failed
-launch or chooses customer behavior. Both explicit true and explicit false fail
+It never manually inserts a JSON extension, drops the value or chooses
+customer behavior. Both explicit true and explicit false fail
 with older SDK 0.3.2; omission remains compatible. Current source pins select
 0.3.6, while existing published images and archives retain their recorded versions.
 

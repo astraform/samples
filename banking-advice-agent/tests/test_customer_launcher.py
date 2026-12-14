@@ -192,6 +192,22 @@ class CustomerLauncherTest(unittest.TestCase):
                            'inputSchemaDigest': digest, 'outputSchemaDigest': digest,
                            'effectClass': 'READ_ONLY', 'scope': 'CUSTOMER_CONTEXT'}]}
 
+    def test_discovery_retries_only_transient_unavailability_before_catalog_writes(self):
+        for index, (status, retryable, attempts) in enumerate(((503, True, 2), (503, False, 1), (403, True, 1))):
+            events = MagicMock()
+            unavailable = {'code': 'MCP_CAPABILITIES_UNAVAILABLE', 'retryable': retryable}
+            events.inspect_public_customer_mcp_capabilities.side_effect = launcher.ApiException(
+                status=status, body=json.dumps(unavailable))
+            with self.subTest(status=status, retryable=retryable), \
+                    patch.object(launcher, 'SimulationEventsApi', return_value=events), \
+                    patch.object(launcher, 'bank_request', return_value={}) as bank, \
+                    patch.object(launcher, 'AgentCatalogApi') as catalog, \
+                    patch.object(launcher.time, 'sleep'), self.assertRaises(launcher.ApiException):
+                launcher.main(['--output', str(self.output / str(index))])
+            bank.assert_called_once()
+            self.assertEqual(attempts, events.inspect_public_customer_mcp_capabilities.call_count)
+            catalog.assert_not_called()
+
     def test_prepare_only_emits_java_scenario_with_exact_grants_and_no_catalog_or_journey_writes(self):
         sample = legacy_scenario('three-month-configuration.json')
         sample['catalogDraftRequest']['draft']['tools'][0]['maxCalls'] = 3
@@ -339,7 +355,7 @@ class CustomerLauncherTest(unittest.TestCase):
 
 
 @contextlib.contextmanager
-def journey_http_fixture(status=202):
+def journey_http_fixture(status=202, preflight_errors=(), replayed=False):
     """Owned loopback HTTP boundary; no platform, bank or model service is used."""
     requests = []
 
@@ -349,7 +365,11 @@ def journey_http_fixture(status=202):
             request = json.loads(raw)
             requests.append({'path': self.path, 'headers': dict(self.headers),
                              'body': request, 'raw': raw})
-            if status == 202:
+            response_status = status
+            if len(requests) <= len(preflight_errors):
+                response_status = 503
+                response = {'code': preflight_errors[len(requests) - 1], 'message': 'private-error'}
+            elif status == 202:
                 response = {
                     'schemaVersion': 'agent_journey_launch.v2',
                     'requestId': request['requestId'],
@@ -361,14 +381,14 @@ def journey_http_fixture(status=202):
                     'displayName': 'Avery', 'modelBindingKey': 'local-customer',
                     'systemInstructionDigest': 'sha256:' + 'b' * 64,
                     'status': 'QUEUED', 'executionProfile': 'AGENT_DEFINITION_V1',
-                    'replayed': False,
+                    'replayed': replayed,
                     'ledgerUrl': '/api/simulation-runs/fixture/ledger',
                     'exportUrl': '/api/simulation-runs/fixture/evidence.zip'}
             else:
                 response = {'code': 'INVALID_REQUEST',
                             'message': 'This fixture represents an unsupported completion policy'}
             body = json.dumps(response).encode()
-            self.send_response(status)
+            self.send_response(response_status)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
@@ -540,6 +560,65 @@ class JourneyLaunchTransportTest(unittest.TestCase):
         request = journeys.launch_agent_journey.call_args.args[0]
         self.assertIn(str(request.request_id), self.stderr.getvalue())
         self.assertNotIn(request.instruction, self.stdout.getvalue() + self.stderr.getvalue())
+
+    def test_cold_start_recovers_without_repeating_bank_or_catalog_writes(self):
+        with self.launch_inputs() as (output, catalog, events, bank), \
+                journey_http_fixture(preflight_errors=['NATIVE_DOMAIN_PROVIDER_UNAVAILABLE']) as (host, requests), \
+                patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep'):
+            discovery = events.inspect_public_customer_mcp_capabilities
+            detail = {'code': 'MCP_CAPABILITIES_UNAVAILABLE', 'retryable': True, 'message': 'private-error'}
+            discovery.side_effect = [launcher.ApiException(status=503, body=json.dumps({'error': json.dumps(detail)})),
+                                     discovery.return_value]
+            self.assertEqual(0, launcher.main(['--output', str(output)]))
+        bank.assert_called_once()
+        catalog.create_agent_definition.assert_called_once()
+        catalog.publish_agent_definition.assert_called_once()
+        self.assertEqual(requests[0]['raw'], requests[1]['raw'])
+        saved = json.loads((output / 'launch-request.json').read_text())
+        self.assertEqual(saved, requests[0]['body'])
+        self.assertEqual(saved['requestId'], json.loads((output / 'launch.json').read_text())['requestId'])
+        self.assertNotIn('private-error', self.stderr.getvalue())
+
+    def test_exhausted_preflight_can_resume_only_the_original_unconfirmed_request(self):
+        failures = ['MCP_CAPABILITIES_UNAVAILABLE'] * 2
+        with self.launch_inputs() as (output, catalog, events, bank), \
+                journey_http_fixture(preflight_errors=failures, replayed=True) as (host, requests), \
+                patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep'):
+            with self.assertRaises(launcher.ApiException):
+                launcher.main(['--output', str(output)])
+            resume = ['--resume-launch', '--output', str(output)]
+            path = output / 'launch-request.json'
+            saved = path.read_bytes()
+            for changed in ({'requestId': '00000000-0000-4000-8000-000000000000'}, {'instruction': 'different'}):
+                path.write_text(json.dumps(json.loads(saved) | changed))
+                with self.assertRaises(ValueError):
+                    launcher.main(resume)
+            path.write_bytes(saved)
+            with patch.dict(os.environ, {'BANKING_BACKEND_URL': 'http://other-bank'}), self.assertRaises(ValueError):
+                launcher.main(resume)
+            self.assertEqual(len(failures), len(requests))
+            self.assertEqual(0, launcher.main(resume))
+            with self.assertRaisesRegex(ValueError, '--inspect'):
+                launcher.main(resume)
+            self.assertEqual(saved, path.read_bytes())
+        bank.assert_called_once()
+        catalog.create_agent_definition.assert_called_once()
+        catalog.publish_agent_definition.assert_called_once()
+        events.inspect_public_customer_mcp_capabilities.assert_called_once()
+        self.assertEqual(len(failures) + 1, len(requests))
+        self.assertEqual(1, len({request['raw'] for request in requests}))
+        result = json.loads((output / 'launch.json').read_text())
+        self.assertTrue(result['replayed'])
+        self.assertEqual(result['runId'], json.loads((output / 'manifest.json').read_text())['runId'])
+
+    def test_unrelated_503_does_not_trigger_automatic_launch_replay(self):
+        with self.launch_inputs() as (output, *_), \
+                journey_http_fixture(preflight_errors=['CONNECTION_REGISTRY_DISABLED']) as (host, requests), \
+                patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep'):
+            with self.assertRaises(launcher.ApiException):
+                launcher.main(['--output', str(output)])
+        self.assertEqual(1, len(requests))
+        self.assertFalse((output / 'launch.json').exists())
 
     def test_existing_generated_validation_is_retained_before_journey_http(self):
         with self.launch_inputs(invalid_budget=True) as (output, catalog, events, bank), \

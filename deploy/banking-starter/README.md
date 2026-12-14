@@ -140,6 +140,12 @@ Start the platform using its included guide, then start the starter:
 ./starter.sh up -d --wait
 ```
 
+On a cold start, the Java bank can take a minute or more to load. Docker
+allows two minutes for startup and starts the advice agent as soon as the
+bank passes its health check. If startup fails, run `./starter.sh ps` and
+`./starter.sh logs --tail 100 bank`. Once the bank is healthy, repeat
+`./starter.sh up -d --wait` in the same directory. This preserves bank data.
+
 If Runtime was already running during initialization, recreate it to load the new connections. From the platform directory:
 
 ```sh
@@ -312,6 +318,10 @@ with ApiClient(Configuration(host=os.environ["ASTRAFORM_API_BASE"], retries=0)) 
 
 Check that the response identifies binding `banking` and tool `get_customer_accounts`. This discovers capabilities; it does not seed bank records, create a Catalog definition, launch a Journey or invoke a customer/partner model. It does not replace a real simulation when you intentionally choose to run one.
 
+If this read returns HTTP 503 while services are starting, wait a few
+seconds and repeat the read. If it persists, check the bank's health and
+the Platform runtime connection before launching.
+
 Read a saved marketing run through the same platform, replacing `EXISTING_MARKETING_RUN_ID` with its ID from the dashboard:
 
 ```sh
@@ -369,7 +379,28 @@ If the local wait expires after launch, replace `RUN_ID` with `launch.runId` fro
 ./starter.sh run --rm customer --inspect RUN_ID --output /runs/first-run --wait --timeout 8220
 ```
 
-Do not launch again because a request timed out. Preserve the output directory, including `session.json` and `launch-request.json`, for reconciliation through the native SDK using the original request identity and deployment. The container launcher refuses a new launch into a nonempty directory and does not automatically retry writes. Its observer makes at most three attempts for a transient read; those reads cannot create another run or retry model generation.
+If you have no run ID and the launch response was interrupted, keep the
+original deployment, database and output directory. With a saved
+`launch-request.json` and no `launch.json`, use the same request again.
+
+```sh
+./starter.sh run --rm customer --resume-launch --output /runs/first-run --wait --timeout 8220
+```
+
+This can start the simulation if the first request never reached the
+Platform. If it was accepted, the Platform returns the existing run.
+Do not edit the saved files, restore an older database or point the starter
+at a different deployment. A fresh launch creates a new request and can
+incur additional model charges.
+
+The launcher retries selected temporary HTTP 503 errors once during tool
+discovery or launch preflight. It keeps the same
+launch request and never repeats bank setup or customer publication for
+that retry. Model generation has its own limits.
+
+If tool discovery failed before customer creation, there is no launch
+to resume. Check service health and the banking connection, then start
+in a fresh output directory. Keep the original directory for diagnosis.
 
 For a new intentional simulation, choose a new directory such as `/runs/second-run`. Keep host-owned references out of model-authored messages and retain failed outcomes rather than rewriting them to make a run pass.
 

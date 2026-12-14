@@ -19,7 +19,7 @@ COPY scenarios/customer-outcome/banking-wind-tunnel/manifest.json ./scenarios/cu
 COPY scenarios/demo/seeded-cohorts/banking-demo-agents.json ./scenarios/demo/seeded-cohorts/
 
 EXPOSE 8094/tcp
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \
   CMD wget -q -T 4 -O /dev/null http://localhost:8094/actuator/health || exit 1
 
 ENTRYPOINT ["java", "-jar", "app.jar"]

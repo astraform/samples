@@ -6,11 +6,18 @@ All examples share one Samples version. The platform and SDKs have separate vers
 
 ## v0.2.4
 
+### Added
+
+- Banking customers can resume an unconfirmed launch with
+  `--resume-launch` and the original output directory.
+
 ### Fixed
 
 - The Python and Java banking starters now use a statement month pattern
   that works with validators that reject lookahead. The accepted range is
   still `0001-01` through `9999-12`.
+- Allow more time for Java bank startup and retry temporary banking tool
+  discovery and launch preflight failures once.
 
 See the [v0.2.4 release notes](docs/releases/v0.2.4.md) for instructions on
 updating an existing banking connection.
