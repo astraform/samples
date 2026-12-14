@@ -34,12 +34,13 @@ class MarketingStarterPackageTest(unittest.TestCase):
     def registry(self, command, **kwargs):
         configuration = json.loads((Path(kwargs["env"]["DOCKER_CONFIG"]) / "config.json").read_text())
         self.assertEqual({"cliPluginsExtraDirs"}, set(configuration))
-        if command[-1] == "{{json .Manifest}}":
-            return json.dumps({"digest": "sha256:" + "a" * 64, "manifests": [
-                {"platform": {"os": "linux", "architecture": arch}} for arch in ("amd64", "arm64")]})
-        return json.dumps({f"linux/{arch}": {"os": "linux", "architecture": arch,
-                           "config": {"Labels": {"org.opencontainers.image.revision": "a" * 40}}}
-                           for arch in ("amd64", "arm64")})
+        return json.dumps({
+            "manifest": {"digest": "sha256:" + "a" * 64, "manifests": [
+                {"platform": {"os": "linux", "architecture": arch}} for arch in ("amd64", "arm64")]},
+            "configs": {f"linux/{arch}": {"os": "linux", "architecture": arch,
+                        "config": {"Labels": {"org.opencontainers.image.revision": "a" * 40}}}
+                        for arch in ("amd64", "arm64")},
+        })
 
     def test_public_marketing_scenarios_use_pinned_anonymous_images_and_released_dependencies(self):
         images = {key: f"registry.example/{key}@sha256:" + "a" * 64 for key in self.images}

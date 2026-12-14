@@ -49,12 +49,13 @@ class BankingStarterPackageTest(unittest.TestCase):
         self.assertTrue(configuration.is_dir())
         self.assertEqual({"config.json"}, {path.name for path in configuration.iterdir()})
         self.assertEqual({"cliPluginsExtraDirs"}, set(json.loads((configuration / "config.json").read_text())))
-        if command[-1] == "{{json .Manifest}}":
-            return json.dumps({"digest": "sha256:" + "a" * 64, "manifests": [
-                {"platform": {"os": "linux", "architecture": arch}} for arch in ("amd64", "arm64")]})
-        return json.dumps({f"linux/{arch}": {"os": "linux", "architecture": arch,
-                           "config": {"Labels": {"org.opencontainers.image.revision": self.source_revision}}}
-                           for arch in ("amd64", "arm64")})
+        return json.dumps({
+            "manifest": {"digest": "sha256:" + "a" * 64, "manifests": [
+                {"platform": {"os": "linux", "architecture": arch}} for arch in ("amd64", "arm64")]},
+            "configs": {f"linux/{arch}": {"os": "linux", "architecture": arch,
+                        "config": {"Labels": {"org.opencontainers.image.revision": self.source_revision}}}
+                        for arch in ("amd64", "arm64")},
+        })
 
     def test_public_archive_contains_only_starter_files_and_verifiable_metadata(self):
         with patch.object(packager.subprocess, "check_output", side_effect=self.registry):
@@ -128,20 +129,41 @@ class BankingStarterPackageTest(unittest.TestCase):
                 if fault == "private":
                     raise subprocess.CalledProcessError(1, command, stderr="unauthorized")
                 data = json.loads(self.registry(command, **kwargs))
-                if command[-1] == "{{json .Manifest}}":
-                    if fault == "wrong-digest":
-                        data["digest"] = "sha256:" + "c" * 64
-                    elif fault == "missing-architecture":
-                        data["manifests"].pop()
+                if fault == "wrong-digest":
+                    data["manifest"]["digest"] = "sha256:" + "c" * 64
+                elif fault == "missing-architecture":
+                    data["manifest"]["manifests"].pop()
                 elif fault == "missing-config":
-                    data.pop("linux/arm64")
+                    data["configs"].pop("linux/arm64")
                 elif fault == "wrong-source":
-                    data["linux/arm64"]["config"]["Labels"]["org.opencontainers.image.revision"] = "2" * 40
+                    data["configs"]["linux/arm64"]["config"]["Labels"]["org.opencontainers.image.revision"] = "2" * 40
                 return json.dumps(data)
             with self.subTest(fault=fault), patch.object(packager.subprocess, "check_output", side_effect=inspect):
                 with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                     packager.package("v0.1.0", self.images, self.output, source_revision=self.source_revision, platform_release="v0.3.0")
                 self.assertFalse(self.output.exists())
+
+    def test_reuse_rechecks_application_source_even_for_a_previously_verified_database(self):
+        staging = Path(self.temporary.name)
+        image = self.images["postgres"]
+        with patch.dict(os.environ, {"ASTRAFORM_RELEASE_STAGING": str(staging)}), \
+                patch.object(packager.subprocess, "check_output", side_effect=self.registry) as docker:
+            packager.verify_images({"postgres": image}, False, "2" * 40, staging)
+            with self.assertRaisesRegex(ValueError, "source revision"):
+                packager.verify_images({"tools": image}, False, "2" * 40, staging)
+            docker.assert_called_once()
+
+    def test_failed_inspections_and_unrelated_outputs_never_supply_cached_results(self):
+        staging = Path(self.temporary.name)
+        images = {"advice": self.images["advice"]}
+        with patch.dict(os.environ, {"ASTRAFORM_RELEASE_STAGING": str(staging)}):
+            with patch.object(packager.subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "docker")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    packager.verify_images(images, False, self.source_revision, staging)
+            with patch.object(packager.subprocess, "check_output", side_effect=self.registry) as docker:
+                packager.verify_images(images, False, self.source_revision, staging)
+                packager.verify_images(images, False, self.source_revision, self.root)
+                self.assertEqual(2, docker.call_count)
 
     def test_anonymous_registry_access_preserves_plugins_without_credentials(self):
         original = self.docker_configuration / "config.json"

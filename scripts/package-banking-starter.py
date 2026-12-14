@@ -84,11 +84,38 @@ def anonymous_docker_environment(directory):
     plugin_paths = [str(Path(path).expanduser().resolve()) for path in plugins]
     plugin_paths.append(str((original / "cli-plugins").resolve()))
     write_json(Path(directory) / "config.json", {"cliPluginsExtraDirs": list(dict.fromkeys(plugin_paths))})
-    return {**os.environ, "DOCKER_CONFIG": str(directory)}
+    environment = {**os.environ, "DOCKER_CONFIG": str(directory)}
+    environment.pop("ASTRAFORM_RELEASE_STAGING", None)
+    return environment
 
 
-def verify_images(images, local_verification, source_revision):
+def inspect_public_image(image, environment):
+    # Buildx loads the image configurations even for a manifest-only template.
+    result = json.loads(subprocess.check_output([
+        "docker", "buildx", "imagetools", "inspect", image,
+        "--format", '{"manifest":{{json .Manifest}},"configs":{{json .Image}}}',
+    ], text=True, timeout=120, env=environment))
+    manifest = result.get("manifest")
+    configs = result.get("configs")
+    require(isinstance(manifest, dict) and isinstance(configs, dict)
+            and all(isinstance(c, dict) for c in configs.values()),
+            f"{image} must expose a manifest and multiple image configurations")
+    # Retain only the fields needed to validate each use, never full image configs.
+    return {
+        "digest": manifest.get("digest"),
+        "platforms": [entry.get("platform", {}) for entry in manifest.get("manifests", [])],
+        "configs": [{"os": entry.get("os"), "architecture": entry.get("architecture"),
+                     "revision": (entry.get("config", {}).get("Labels") or {}).get("org.opencontainers.image.revision")}
+                    for entry in configs.values()],
+    }
+
+
+def verify_images(images, local_verification, source_revision, staging):
     local_ids = {}
+    # Only share inspections with sibling outputs of this release preparation.
+    shared = not local_verification and os.environ.get("ASTRAFORM_RELEASE_STAGING") == str(staging)
+    cache = staging / "image-inspections.json"
+    inspections = json.loads(cache.read_text()) if shared and cache.is_file() else {}
     with tempfile.TemporaryDirectory(prefix="astraform-anonymous-registry-") as configuration:
         environment = None if local_verification else anonymous_docker_environment(configuration)
         for name, image in images.items():
@@ -100,33 +127,26 @@ def verify_images(images, local_verification, source_revision):
                         f"{name} is not an installed local image")
                 local_ids[name] = identity
                 continue
-            manifest = json.loads(subprocess.check_output([
-                "docker", "buildx", "imagetools", "inspect", image,
-                "--format", "{{json .Manifest}}",
-            ], text=True, timeout=120, env=environment))
-            require(manifest.get("digest") == image.split("@", 1)[1],
+            if image not in inspections:
+                inspections[image] = inspect_public_image(image, environment)
+            inspection = inspections[image]
+            require(inspection["digest"] == image.split("@", 1)[1],
                     f"{name} registry digest does not match the lock")
             required = {("linux", "amd64"), ("linux", "arm64")}
-            platforms = {(entry.get("platform", {}).get("os"),
-                          entry.get("platform", {}).get("architecture"))
-                         for entry in manifest.get("manifests", [])}
+            platforms = {(entry.get("os"), entry.get("architecture")) for entry in inspection["platforms"]}
             require(required.issubset(platforms), f"{name} must expose Linux AMD64 and ARM64 images")
-            # Reading the pinned configuration blobs also requires anonymous access.
-            configs = json.loads(subprocess.check_output([
-                "docker", "buildx", "imagetools", "inspect", image,
-                "--format", "{{json .Image}}",
-            ], text=True, timeout=120, env=environment))
             configured = set()
-            for entry in configs.values():
+            for entry in inspection["configs"]:
                 platform = (entry.get("os"), entry.get("architecture"))
                 if platform not in required:
                     continue
                 if name != "postgres":
-                    labels = entry.get("config", {}).get("Labels", {})
-                    require(labels.get("org.opencontainers.image.revision") == source_revision,
+                    require(entry["revision"] == source_revision,
                             f"{name} source revision does not match for {platform}")
                 configured.add(platform)
             require(required.issubset(configured), f"{name} has incomplete platform configuration metadata")
+    if shared:
+        write_json(cache, inspections)
     return local_ids
 
 
@@ -159,7 +179,7 @@ def package_bundle(version, images, output, source_revision, files, bundle_name,
     names = (bundle_name, bundle_name + ".tar.gz", bundle_name + ".tar.gz.sha256")
     require(not any((output / name).exists() or (output / name).is_symlink() for name in names),
             "Output already exists; choose a fresh output directory or version")
-    local_ids = verify_images(images, local_verification, source_revision)
+    local_ids = verify_images(images, local_verification, source_revision, output.parent)
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".astraform-starter-", dir=output) as directory:
         staging = Path(directory)

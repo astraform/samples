@@ -120,9 +120,11 @@ def prepare(output):
     # Staging never appears among the uploaded public files.
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="astraform-samples-release-") as temporary:
-        staging = Path(temporary)
+        staging = Path(temporary).resolve()
         assets = staging / "assets"
         assets.mkdir()
+        # The pinned packagers run sequentially in separate processes.
+        packager_env = {**os.environ, "ASTRAFORM_RELEASE_STAGING": str(staging)}
         manifest = {"version": version, "releaseCommit": release_revision, "assets": {}, "starters": []}
         if "platformRelease" in configuration:
             manifest["platformRelease"] = configuration["platformRelease"]
@@ -144,7 +146,7 @@ def prepare(output):
             packaged = staging / f"packaged-{index}"
             run(sys.executable, str(packager), "--version", version,
                 "--source-revision", starter["sourceRevision"], "--image-lock", str(lock),
-                "--output", str(packaged), *selectors)
+                "--output", str(packaged), *selectors, env=packager_env)
             archives = list(packaged.glob("*.tar.gz"))
             require(len(archives) == 1, f"{name}: expected one starter archive")
             archive = archives[0]

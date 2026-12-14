@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -122,6 +123,34 @@ class SamplesPrepareTest(unittest.TestCase):
             self.assertIn("--no-tags", args)
         for asset, checksum in manifest["assets"].items():
             self.assertEqual(release.digest(self.output / asset), checksum)
+
+    def test_shared_images_are_inspected_once_per_release(self):
+        verify = runpy.run_path(str(Path(__file__).resolve().parents[2] / release.BANKING_PACKAGER))["verify_images"]
+        python, issued, monthly, marketing = self.configuration["starters"]
+        issued["images"]["banking"] = monthly["images"]["banking"] = "registry.example/java@sha256:" + "d" * 64
+        marketing["images"]["tools"] = python["images"]["advice"]
+        images = {ref for starter in self.configuration["starters"] for ref in starter["images"].values()}
+        release.write_json(self.root / "release.json", self.configuration)
+
+        def package(*args, **kwargs):
+            if args[0] == release.sys.executable:
+                lock = json.loads(Path(args[args.index("--image-lock") + 1]).read_text())
+                output = Path(args[args.index("--output") + 1])
+                with patch.dict(os.environ, kwargs["env"], clear=True):
+                    verify(lock, False, args[args.index("--source-revision") + 1], output.parent)
+            return self.command(*args, **kwargs)
+
+        platforms = [{"os": "linux", "architecture": arch} for arch in ("amd64", "arm64")]
+        response = json.dumps({
+            "manifest": {"digest": "sha256:" + "d" * 64, "manifests": [{"platform": p} for p in platforms]},
+            "configs": {p["architecture"]: {**p, "config": {"Labels": {
+                "org.opencontainers.image.revision": self.source_revision}}} for p in platforms},
+        })
+        with patch.object(release, "run", side_effect=package):
+            for output in (self.output, self.root.parent / "next"):
+                with patch.object(subprocess, "check_output", return_value=response) as inspect:
+                    release.prepare(output)
+                self.assertCountEqual([call.args[0][4] for call in inspect.call_args_list], images)
 
     def test_historical_v010_selection_omits_new_packager_flags(self):
         self.configuration = {"version": "v0.1.0", "starters": [self.configuration["starters"][0]]}
