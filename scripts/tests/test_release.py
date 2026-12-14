@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
-    "samples_release", Path(__file__).resolve().parents[1] / "release-samples.py")
+    "release", Path(__file__).resolve().parents[1] / "release.py")
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 

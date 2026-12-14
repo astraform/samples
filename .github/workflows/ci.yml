@@ -58,12 +58,15 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          cache-dependency-path: |
+            java-spring-banking/pom.xml
+            starter-java-spring/pom.xml
       - name: Test
         working-directory: java-spring-banking
-        run: mvn -B -ntp -Dmaven.repo.local="${RUNNER_TEMP}/m2-java-banking" test
+        run: mvn -B -ntp test
       - name: Verify standalone Java provider starter
         working-directory: starter-java-spring
-        run: mvn -B -ntp -Dmaven.repo.local="${RUNNER_TEMP}/m2-java-banking" verify
+        run: mvn -B -ntp verify
 
   marketing:
     name: Java Spring Marketing Ops
@@ -75,6 +78,9 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          cache-dependency-path: |
+            marketing-ops-remote/pom.xml
+            marketing-ops-creative-agency/pom.xml
       - name: Test
         working-directory: marketing-ops-remote
         run: mvn -B -ntp test
@@ -574,10 +580,10 @@ jobs:
           uv run --locked --no-dev --no-editable --group release
           --project python-fastapi-banking python -m unittest
           scripts.tests.test_banking_remote_provider_parity
-          scripts.tests.test_samples_ci_workflow
+          scripts.tests.test_ci_workflow
           scripts.tests.test_banking_starter_package
           scripts.tests.test_marketing_starter_package
-          scripts.tests.test_samples_release
+          scripts.tests.test_release
 
       - name: Test banking customer same-run recovery
         run: >-

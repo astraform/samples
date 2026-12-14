@@ -8,7 +8,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW_PATH = ROOT / ".github" / "workflows" / "samples-ci.yml"
+WORKFLOW_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 PROMOTION_SCRIPT = ROOT / "scripts" / "promote-immutable-image.sh"
 
 

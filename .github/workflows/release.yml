@@ -41,7 +41,7 @@ jobs:
             exit 1
           fi
       - name: Reproduce the reviewed starter assets
-        run: python3 scripts/release-samples.py prepare --directory "$RUNNER_TEMP/samples-release"
+        run: python3 scripts/release.py prepare --directory "$RUNNER_TEMP/samples-release"
       - name: Save the candidate for review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -72,4 +72,4 @@ jobs:
       - name: Upload, verify and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release-samples.py publish --directory "$RUNNER_TEMP/samples-release"
+        run: python3 scripts/release.py publish --directory "$RUNNER_TEMP/samples-release"
