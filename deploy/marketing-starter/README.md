@@ -1,11 +1,11 @@
 # Marketing starter
 
 Use `bundle-manifest.json` and `image-lock.json` from your archive for the
-exact compatibility requirements and images. This guide covers **v0.2.3**
-with **Platform v0.4.0**, **`ai.astraform:sdk-java:0.4.6`**,
+exact compatibility requirements and images. This guide covers **v0.2.4**
+with a **Platform v0.4.0** baseline, **`ai.astraform:sdk-java:0.4.6`**,
 **`astraform-sdk==0.3.6`** and **contracts 1.2.6**.
 
-The v0.2.3 launcher prints a shorter summary and keeps detailed requests and
+Since v0.2.3 the launcher prints a summary and saves detailed requests and
 results in the directory you select with `--output`. Older launchers can print
 full requests and results. Follow the bundled instructions for your version.
 
@@ -67,17 +67,15 @@ Keep confidential approval rules and real client briefs out of that file.
 
 Choose a published version under [samples releases](https://github.com/astraform/samples/releases)
 and download the scheduled marketing archive and its matching `.sha256` file.
-For the [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2),
-use `astraform-marketing-scheduled-starter-v0.2.2.tar.gz` and its bundled guide.
 Keep the starter beside the separately extracted
-[Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
+[Platform bundle](https://github.com/astraform/releases/releases).
 
 From the download directory, replace the example filename with the exact name
 of your download and verify the checksum before extraction.
 On Linux, you can use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
-archive=astraform-marketing-scheduled-starter-v0.2.3.tar.gz
+archive=astraform-marketing-scheduled-starter-v0.2.4.tar.gz
 shasum -a 256 -c "$archive.sha256" &&
 tar -xzf "$archive" &&
 cd "${archive%.tar.gz}"
@@ -122,7 +120,7 @@ No service or simulation starts during initialization.
 
 For a shared installation, initialize marketing first, then follow the
 [Java monthly banking second-domain procedure](https://astraform.ai/docs/starters/monthly-banking/#existing-platform).
-The v0.2.3 and v0.2.2 monthly-banking archives include the complete procedure
+Monthly banking archives from v0.2.2 onward include the complete procedure
 in their README. For v0.2.1 downloads, use the online procedure. It preserves this
 starter's bindings, agency token, shared timeout budgets and saved platform runs.
 Do not rerun this initializer over an existing banking installation or delete

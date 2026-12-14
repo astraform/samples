@@ -10,15 +10,11 @@ Verify the archive and follow its bundled README alongside the separately
 distributed [Astraform platform](https://github.com/astraform/releases/releases).
 The supplied containers include the SDKs.
 
-**Building from source?** The v0.2.3 examples
+**Building from source?** The v0.2.4 examples
 use **Java SDK 0.4.6**, **Python SDK 0.3.6** and **contracts 1.2.6**.
 See [SDK development](#sdk-development) for setup and the
-[v0.2.3 notes](docs/releases/v0.2.3.md) for the shorter launcher output and
-saved results.
-
-The [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2)
-use Java SDK 0.4.5, Python SDK 0.3.5 and contracts 1.2.3. Keep the images and
-instructions from your archive. Both versions target **platform v0.4.0**.
+[v0.2.4 notes](docs/releases/v0.2.4.md) for the banking schema fix. If you
+downloaded an earlier version, use the guide and images from that archive.
 
 Clone the examples to build and adapt them:
 
@@ -44,7 +40,7 @@ Agency feedback does not execute a handoff or clear a campaign for launch.
 
 For the historical starter v0.1.0 and compatible non-strict source scenarios,
 the public baseline is [Astraform Platform v0.2.0](https://github.com/astraform/releases/releases/tag/v0.2.0).
-The current source scenarios and the v0.2.1 through v0.2.3 starters use platform
+The current source scenarios and the v0.2.1 through v0.2.4 starters use platform
 **v0.4.0** as their compatibility baseline for explicit banking domain identity
 and marketing trusted request-fact binding. Use a supporting published platform
 release, including **v0.5.0**, and its actual extracted folder name when following
@@ -194,9 +190,9 @@ manifest. Keep these together when installing or upgrading.
 
 The [v0.2.2 release](https://github.com/astraform/samples/releases/tag/v0.2.2)
 includes the procedure for adding Java monthly banking to an existing
-marketing installation. It uses the same images as v0.2.1. For v0.2.3, use
-the matching service images and launcher together. If you process terminal
-output, switch to the saved files for complete request and goal details.
+marketing installation. It uses the same images as v0.2.1. Since
+[v0.2.3](docs/releases/v0.2.3.md), the launchers print a summary. Use the
+saved files for complete request and goal details.
 
 The historical **v0.2.0** starters retain platform **v0.4.0**, Java SDK
 **0.4.4**, Python SDK **0.3.4** and contracts **1.2.2**.

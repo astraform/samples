@@ -4,6 +4,17 @@ New [release notes](docs/releases/) group changes under the applicable [Keep a C
 
 All examples share one Samples version. The platform and SDKs have separate versions. Check the platform and SDK requirements in the release notes for your starter before upgrading.
 
+## v0.2.4
+
+### Fixed
+
+- The Python and Java banking starters now use a statement month pattern
+  that works with validators that reject lookahead. The accepted range is
+  still `0001-01` through `9999-12`.
+
+See the [v0.2.4 release notes](docs/releases/v0.2.4.md) for instructions on
+updating an existing banking connection.
+
 ## v0.2.3
 
 - Update the Java SDK and conformance package to 0.4.6 and their Python

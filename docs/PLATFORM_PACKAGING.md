@@ -179,7 +179,7 @@ keep the matching images, configuration and scripts together.
 
 | Samples | Platform baseline | Java SDK | Python SDK | Contracts |
 | --- | --- | --- | --- | --- |
-| v0.2.3 source | v0.4.0 | 0.4.6 | 0.3.6 | 1.2.6 |
+| v0.2.3 and v0.2.4 | v0.4.0 | 0.4.6 | 0.3.6 | 1.2.6 |
 | v0.2.1 and v0.2.2 | v0.4.0 | 0.4.5 | 0.3.5 | 1.2.3 |
 | v0.2.0 | v0.4.0 | 0.4.4 | 0.3.4 | 1.2.2 |
 | v0.1.0 | v0.2.0 | 0.4.2 (source only) | 0.3.2 | 1.2.0 |

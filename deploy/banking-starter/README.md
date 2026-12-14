@@ -1,11 +1,11 @@
 # Banking starter
 
 Use `bundle-manifest.json` and `image-lock.json` from your archive for the
-exact compatibility requirements and images. This guide covers **v0.2.3**
-with **Platform v0.4.0**, **`ai.astraform:sdk-java:0.4.6`** for Java banking,
+exact compatibility requirements and images. This guide covers **v0.2.4**
+with a **Platform v0.4.0** baseline, **`ai.astraform:sdk-java:0.4.6`** for Java banking,
 **`astraform-sdk==0.3.6`** and **contracts 1.2.6**.
 
-The v0.2.3 launcher prints a shorter summary and keeps detailed requests and results in the directory you select with `--output`. If you use v0.2.1 or v0.2.2, keep that archive's image pins and follow its bundled guide. Older launchers can print full requests and results.
+Since v0.2.3 the launcher prints a summary and saves detailed requests and results in the directory you select with `--output`. Older launchers can print full requests and results. Follow the guide included in your archive.
 
 For samples v0.2.0, follow the bundled instructions for Java SDK 0.4.4,
 Python SDK 0.3.4 and contracts 1.2.2.
@@ -16,11 +16,11 @@ Download the platform and one published starter archive, verify their checksums,
 
 ## Choose a banking scenario
 
-| Variant | Example filename for v0.2.3 | Behavior |
+| Variant | Example filename for v0.2.4 | Behavior |
 | --- | --- | --- |
-| Python issued | `astraform-banking-starter-v0.2.3.tar.gz` | Explain an existing January statement using the Python bank. |
-| Java issued | `astraform-java-banking-issued-starter-v0.2.3.tar.gz` | The same enquiry using the Java bank. |
-| Java monthly | `astraform-java-banking-monthly-starter-v0.2.3.tar.gz` | Generate January–March statements through the Java native provider. |
+| Python issued | `astraform-banking-starter-v0.2.4.tar.gz` | Explain an existing January statement using the Python bank. |
+| Java issued | `astraform-java-banking-issued-starter-v0.2.4.tar.gz` | The same enquiry using the Java bank. |
+| Java monthly | `astraform-java-banking-monthly-starter-v0.2.4.tar.gz` | Generate January–March statements through the Java native provider. |
 
 The issued customer, Avery, has AUD 100 available and wants to understand the bank's explanation of the AUD 48 minimum, AUD 1,200 full balance and due date. Reading account records can inform the customer's questions; a lookup alone does not satisfy this request for advice. The model chooses its questions, lookups and clarifications. This enquiry does not make or schedule a payment, monitor a due date or generate another statement.
 
@@ -32,15 +32,13 @@ The monthly scenario starts on 15 January and retains participation through 2 Ap
 
 Choose a published version under [samples releases](https://github.com/astraform/samples/releases)
 and download the archive for your scenario and its matching `.sha256` file.
-For the [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2),
-use the filenames ending in `-v0.2.2.tar.gz` and follow the bundled guide.
 Keep the starter beside the separately extracted
-[Platform v0.4.0 bundle](https://github.com/astraform/releases/releases/tag/v0.4.0).
+[Platform bundle](https://github.com/astraform/releases/releases).
 
 Replace the example filename with the exact name of your download.
 
 ```sh
-archive=astraform-banking-starter-v0.2.3.tar.gz
+archive=astraform-banking-starter-v0.2.4.tar.gz
 shasum -a 256 -c "$archive.sha256" &&
 tar -xzf "$archive" &&
 cd "${archive%.tar.gz}"
@@ -50,7 +48,7 @@ On Linux, `sha256sum -c` can replace `shasum -a 256 -c`. Keep `bundle-manifest.j
 
 ## Prerequisites
 
-- An extracted Platform v0.4.0 bundle, initialized for Gemini or Ollama, with its customer model configured.
+- Platform v0.4.0 or a compatible later release, initialized for Gemini or Ollama, with its customer model configured. Substitute your extracted folder name for `astraform-platform-v0.4.0` in the examples.
 - Docker Engine/Desktop with Compose v2, Python 3.10+ for initialization, and the platform bundle's stated resources and image-store requirements. Run both bundles on the same Docker engine.
 - A partner model. Gemini requires a key. Ollama requires the selected model to be installed and reachable from a container. On Linux, a loopback-only listener may be unreachable from the Docker bridge.
 
@@ -65,6 +63,41 @@ Use synthetic accounts and statements. Check the provider configured for each mo
 - When semantic memory is enabled, the embedding model can receive excerpts from the run and text used to search past events.
 
 Anyone with a copy of `scenario.json` can read the example response conditions. Keep confidential decision rules out of that file.
+
+## Upgrade from v0.2.3
+
+For an existing banking connection, use the same bank and scenario. Finish
+active runs and back up the platform's `private/runtime.properties`, your
+starter configuration, volumes and saved runs. Skip `init.py` on this path.
+
+1. In the freshly extracted v0.2.4 directory, run `mkdir -m 700 private runs`.
+   Copy the existing starter's `.env` and `private/partner.env` to the same
+   paths in the new directory with owner-only access. Keep the original
+   project name, network and database password. Use the new archive's
+   `image-lock.json` and `release.env`.
+2. From the new starter directory, print the updated connection setting.
+
+   ```sh
+   python3 - <<'PY'
+   import json
+   with open("bank-backend.input.schema.json") as source:
+       schema = json.dumps(json.load(source), separators=(",", ":"))
+   print("simulation.event.runtime.a2a.targets.banking-advice.input-schema-json=" + schema.replace(chr(92), chr(92) * 2))
+   PY
+   ```
+
+3. Replace the existing `banking-advice.input-schema-json` line in the
+   platform's `private/runtime.properties` with that single line. Preserve
+   other connections and timeouts. Choose a new `BANKING_LLM_BINDING_REVISION`
+   in `private/partner.env` and set the same value for
+   `simulation.event.runtime.a2a.targets.banking-advice.binding-revision`.
+4. From the platform directory, run `./astraform.sh up -d --wait` to ensure
+   the platform and its network are available. If Runtime was running when
+   you edited the file, run `./astraform.sh up -d --force-recreate --wait agent-runtime`
+   to load the updated schema.
+5. Run `./starter.sh config --quiet`, `./starter.sh pull` and
+   `./starter.sh up -d --wait` from the new starter directory.
+   Review your [scenario](#configure-the-customer-and-scenario) before a fresh launch.
 
 ## Connect and start
 
@@ -119,7 +152,7 @@ The advice agent bounds the full upstream response, including reasoning, to 1 Mi
 
 ## Add Java monthly banking to an existing marketing installation
 
-Use this route with the **Java monthly v0.2.3 archive** on a Platform v0.4.0 installation that already runs the marketing starter. It also applies to the v0.2.2 and v0.2.1 Java monthly archives. Extract a new monthly-banking archive beside that platform and work from the new starter directory. Do not rerun either initializer, reinitialize the platform or reuse an already configured banking starter. The fixed `banking`, `banking-advice` and `banking-reference` binding names must not already be in use.
+Use this route with the **Java monthly v0.2.4 archive** on a compatible platform installation that already runs the marketing starter. Extract a new monthly-banking archive beside that platform and work from the new starter directory. Do not rerun either initializer, reinitialize the platform or reuse an already configured banking starter. The fixed `banking`, `banking-advice` and `banking-reference` binding names must not already be in use.
 
 Finish active simulations before changing Runtime connections. Keep the existing platform project, model files, marketing credentials, database/evidence volumes and saved run IDs. Adding these static connections requires one Runtime recreation; it is not live domain registration. After setup, both configured domains use the same platform SDK endpoint and dashboard.
 
