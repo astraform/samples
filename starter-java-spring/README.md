@@ -1,7 +1,7 @@
 # Astraform Domain Provider Starter for Java and Spring
 
 A minimal Spring Boot provider implementing `remote-domain.v1` through the
-[Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.5).
+[Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.6).
 Start here when
 building a new domain's lifecycle and population catalog. For complete banking
 or marketing simulations, use the other [sample services](../README.md#sample-services).
@@ -9,11 +9,11 @@ or marketing simulations, use the other [sample services](../README.md#sample-se
 This provider is sample source, built independently of the SDK repository. It
 uses Java 21+, Maven 3.9+, Spring Boot 4.1.1 and these dependencies:
 
-- `ai.astraform:sdk-java:0.4.5` at runtime, including the generated platform client.
-- `ai.astraform:conformance-java:0.4.5` in test scope.
+- `ai.astraform:sdk-java:0.4.6` at runtime, including the generated platform client.
+- `ai.astraform:conformance-java:0.4.6` in test scope.
 
 Both SDK packages are published on Maven Central and target published contracts
-1.2.3. No SDK source checkout or local SDK build is required; see
+1.2.6. No SDK source checkout or local SDK build is required. See
 [source dependency setup](../README.md#sdk-development). Published SDK 0.4.4
 retains its original coordinates and contracts 1.2.2.
 
