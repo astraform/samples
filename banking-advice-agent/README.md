@@ -1,24 +1,24 @@
 # Banking advice agent and customer simulation
 
-This source checkout uses published `ai.astraform:sdk-java:0.4.5` from Maven
-Central and `astraform-sdk==0.3.5` from PyPI, with published contracts 1.2.3.
+This source checkout uses published `ai.astraform:sdk-java:0.4.6` from Maven
+Central and `astraform-sdk==0.3.6` from PyPI, with published contracts 1.2.6.
 Existing samples v0.2.0 images and archives retain Java 0.4.4/Python 0.3.4 and
 their original package names.
 
-The image-only Python banking starter is prepared under
-[`deploy/banking-starter`](../deploy/banking-starter/README.md). It reuses this agent
-and the Python bank. Python SDK 0.3.5 supports launch, inspection and
+The [image-only Python banking starter](../deploy/banking-starter/README.md)
+uses this agent and the Python bank. Check your archive's `bundle-manifest.json`
+for its SDK version. The source launcher uses Python SDK 0.3.6 for launch, inspection and
 evidence export, including native `completionPolicy.requireCustomerFinish`.
 The strict issued-statement scenario also requires the published platform v0.3.0 implementation;
 the published platform v0.2.0 does not provide that stopping behavior.
 The published samples v0.1.0 Python banking starter retains its original scenario,
 SDK versions and completion behavior. The monthly source workflow below omits
-that field and remains compatible with the public platform bundle. Current source
-uses published Python SDK 0.3.5; rebuild images to consume those source changes.
+that field and remains compatible with the public platform bundle.
+Rebuild the images to use the current source dependencies.
 
 The issued-statement scenario additionally declares
 `launchRequestTemplate.domainId: "banking"`. This labels the run; it does not grant access or establish tenant
-ownership. Python 0.3.5 and Java 0.4.5 preserve this field in their
+ownership. Python SDK 0.3.6 and Java SDK 0.4.6 preserve this field in their
 native typed clients. It also requires platform v0.4.0 or later for explicit
 domain identity; publishing the SDK does not upgrade the platform v0.3.0 bundle.
 Verify that server capability before launching this scenario. The launcher checks declared values before bank seeding, including
@@ -121,17 +121,17 @@ database. It starts before the first statement exists. This is a bounded monthly
 not evidence of years of simulation or 1,000-customer capacity. The older
 snapshot-based provider profile remains separate.
 
-The Java bank provider uses published `ai.astraform:sdk-java:0.4.5`.
+The Java bank provider uses published `ai.astraform:sdk-java:0.4.6`.
 The Python bank provider and this monthly scenario's launch helper use
-published `astraform-sdk==0.3.5`.
-Both SDKs use [shared contract 1.2.3](https://github.com/astraform/contracts/releases/tag/v1.2.3)
+published `astraform-sdk==0.3.6`.
+Both SDKs use [shared contract 1.2.6](https://github.com/astraform/contracts/releases/tag/v1.2.6)
 and include domain helpers plus the platform client. Customer account reads use
 the bank's MCP endpoint; this separately running partner agent uses A2A plus
 the banking HTTP API.
 
 Use the checked-in registry lock with `uv sync --locked` to install
-`astraform-sdk==0.3.5`. Do not install it alongside the old SDK distribution;
-they provide the same import packages. See
+`astraform-sdk==0.3.6`. Remove the old SDK distribution first because both
+provide the same import packages. See
 [SDK dependency setup](../README.md#sdk-development).
 
 ## Start the bank and partner
@@ -501,7 +501,7 @@ provides domain authoring; the bank seed still uses the partner's own HTTP API.
 Install the SDK in the launcher's Python 3.12+ virtual environment:
 
 ```bash
-python3 -m pip install 'astraform-sdk==0.3.5'
+python3 -m pip install 'astraform-sdk==0.3.6'
 ```
 
 No SDK source checkout or locally built wheel is needed for the customer
@@ -520,9 +520,10 @@ To verify a Java customer rather than only a Java bank provider, the same
 launcher supports `--prepare-only --output /fresh/empty/prepared-output`.
 It seeds and discovers capabilities but makes no Catalog create/publish or
 Journey launch writes. Its `prepared-scenario.json` has `catalog` and `launch`
-objects for the existing downloaded `FirstSimulation` client. A declaring
-scenario uses Java SDK 0.4.5 and typed validation before Catalog
-writes; the selected platform must also support its declared `domainId`.
+objects for the downloaded `FirstSimulation` client. To match this checkout,
+set the client POM dependency to `ai.astraform:sdk-java:0.4.6` before building.
+The client validates the typed fields before Catalog writes. The selected
+platform must also support any declared `domainId`.
 See the [Java customer SDK example](../deploy/banking-starter/README.md#use-the-java-customer-sdk)
 for paths and the launch-once/inspect-same-run boundary. No extra runtime layer
 or SDK transport bridge is introduced.
@@ -630,14 +631,14 @@ Omitted or false values preserve the earlier receipt-only stopping behavior.
 
 This optional field targets the platform v0.3.0 Experiment service and a native
 customer SDK whose generated completion-policy model preserves the supplied
-Boolean. Python SDK 0.3.5 supplies this native client support;
-published platform v0.2.0 still lacks the required stopping behavior.
+Boolean. Python SDK 0.3.6 supplies this native client support.
+Platform v0.2.0 still lacks the required stopping behavior.
 The launcher checks raw type and typed round-trip fidelity before bank seeding or
 create/publish/launch writes, then uses the normal generated Agent Journey API.
 It never manually inserts a JSON extension, drops the value, retries a failed
 launch or chooses customer behavior. Both explicit true and explicit false fail
 with older SDK 0.3.2; omission remains compatible. Current source pins select
-0.3.5, while existing published images and archives retain their recorded versions.
+0.3.6, while existing published images and archives retain their recorded versions.
 
 The receipt conditions still verify statement records, not understanding. They
 match schema, payment status, customer, account, bill, statement end, minimum,
