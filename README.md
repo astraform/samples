@@ -10,12 +10,15 @@ Verify the archive and follow its bundled README alongside the separately
 distributed [Astraform platform](https://github.com/astraform/releases/releases).
 The supplied containers include the SDKs.
 
-See the [v0.2.3 notes](docs/releases/v0.2.3.md) for the shorter launcher output
-and the files that contain full results. For the
-[v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2),
-follow the instructions in that archive. Both versions target
-**platform v0.4.0**, **Java SDK 0.4.5**, **Python SDK 0.3.5** and
-**contracts 1.2.3**. See [SDK development](#sdk-development) for source builds.
+**Building from source?** The v0.2.3 examples
+use **Java SDK 0.4.6**, **Python SDK 0.3.6** and **contracts 1.2.6**.
+See [SDK development](#sdk-development) for setup and the
+[v0.2.3 notes](docs/releases/v0.2.3.md) for the shorter launcher output and
+saved results.
+
+The [v0.2.2 downloads](https://github.com/astraform/samples/releases/tag/v0.2.2)
+use Java SDK 0.4.5, Python SDK 0.3.5 and contracts 1.2.3. Keep the images and
+instructions from your archive. Both versions target **platform v0.4.0**.
 
 Clone the examples to build and adapt them:
 
@@ -116,18 +119,18 @@ The banking and marketing guides describe those bindings and their limitations.
 
 Each SDK includes both integration directions: domain interfaces for Astraform
 to call your provider, and a platform client for configuring customers, launching
-simulations and retrieving results. Current source dependencies are:
+simulations and retrieving results. Use these dependencies for source builds.
 
-- [Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.5): `ai.astraform:sdk-java:0.4.5`, with Java 21 and Maven 3.9+.
-- [Astraform SDK for Python](https://pypi.org/project/astraform-sdk/0.3.5/): `astraform-sdk==0.3.5`, with Python 3.12+.
-- Published [contracts 1.2.3](https://github.com/astraform/contracts/releases/tag/v1.2.3).
+- [Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.6) (`ai.astraform:sdk-java:0.4.6`) with Java 21 and Maven 3.9+.
+- [Astraform SDK for Python](https://pypi.org/project/astraform-sdk/0.3.6/) (`astraform-sdk==0.3.6`) with Python 3.12+.
+- Published [contracts 1.2.6](https://github.com/astraform/contracts/releases/tag/v1.2.6).
 
 Java source builds resolve their dependencies from Maven Central. The two Python
 modules use checked-in PyPI registry locks with `uv sync --locked`; no editable
 SDK installation or local wheel is required.
-Java provider tests use `ai.astraform:conformance-java:0.4.5`; Python conformance
-uses `astraform-conformance==0.3.5`. Replace the old conformance distribution
-rather than installing both, because they provide the same imports and command.
+Java provider tests use `ai.astraform:conformance-java:0.4.6`. Python conformance
+checks use `astraform-conformance==0.3.6`. Uninstall the old Python conformance
+distribution first because both packages provide the same imports and command.
 Java source providers use
 Spring Boot's parent and do not inherit the SDK's `ai.astraform:sdk-java-parent`.
 
