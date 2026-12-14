@@ -1,7 +1,7 @@
 # Marketing customer simulation and A2A integration
 
-This source checkout uses published `ai.astraform:sdk-java:0.4.5` from Maven
-Central and `astraform-sdk==0.3.5` from PyPI, with published contracts 1.2.3.
+This source checkout uses published `ai.astraform:sdk-java:0.4.6` from Maven
+Central and `astraform-sdk==0.3.6` from PyPI, with published contracts 1.2.6.
 Existing samples v0.2.0 images and archives retain Java 0.4.4/Python 0.3.4 and
 their original package names.
 
@@ -11,11 +11,11 @@ Connect the marketing provider and its LLM creative agency to
 or a compatible later version. Verify the bundle's checksum before extraction.
 The templates require `completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`
 on the platform and a typed customer SDK that preserves the field. Python SDK
-0.3.5 and Java SDK 0.4.5 support it through contracts 1.2.3. Platform v0.3.0
+0.3.6 and Java SDK 0.4.6 support it through contracts 1.2.6. Platform v0.3.0
 supports strict FINISH but lacks trusted binding.
 The creative agency exposes A2A 1.0 JSON-RPC through the A2A Java SDK.
 
-The source checkout’s Python launch tools use published `astraform-sdk==0.3.5`
+The source checkout’s Python launch tools use published `astraform-sdk==0.3.6`
 from PyPI. Do not install it alongside `astraform-remote-domain-author-kit`;
 both distributions provide the same import packages. See the
 [SDK dependency setup](../../README.md#sdk-development).
@@ -267,7 +267,7 @@ new runs; existing runs retain their accepted binding revisions and configuratio
 ### Launch and inspect
 
 The marketing templates require `completionPolicy.requireCustomerFinish:true`
-and `completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`. **Astraform Python SDK 0.3.5** preserves both fields. Use it with a
+and `completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`. **Astraform Python SDK 0.3.6** preserves both fields. Use it with a
 platform that supports these policies.
 
 For slower Ollama runs, the default 20-minute window may expire before the next
@@ -282,7 +282,7 @@ and launch the customer.
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install 'astraform-sdk==0.3.5'
+python3 -m pip install 'astraform-sdk==0.3.6'
 ASTRAFORM_API_BASE=http://localhost:8084 \
   python3 integration/marketing-ops-a2a/run-customer.py \
   --output /tmp/marketing-advice --wait
@@ -296,8 +296,8 @@ goal while admitting due work at the current boundary instead of starting before
 the review. Use a fresh output directory for each intentional launch. You can
 also supply an edited complete configuration through the same override.
 
-The current provider source uses Java SDK/conformance **0.4.5** from Maven
-Central with shared contract **1.2.3**. These domain callbacks do not provide the
+The current provider source uses Java SDK/conformance **0.4.6** from Maven
+Central with shared contract **1.2.6**. These domain callbacks do not provide the
 customer-launch behavior in the server. The new mode requires both the
 published typed client and a supporting platform implementation. Source pins
 do not update existing images or archives; see the
@@ -306,7 +306,7 @@ do not update existing images or archives; see the
 The native provider supplies the marketing run identity. A custom scenario can
 also declare `launchRequestTemplate.domainId: "marketing-ops"`, which must match
 that provider. It is run classification, not an access grant or tenant boundary.
-Python 0.3.5 preserves this optional field. The platform
+Python SDK 0.3.6 preserves this optional field. The platform
 must also support explicit domain identity. The launcher rejects an
 invalid or unsupported declaration before output or Catalog writes. Omitting it
 retains existing provider-derived identity and compatibility; it is never
@@ -326,7 +326,7 @@ SDK 0.3.2, this launcher rejects either explicit value. A custom scenario that o
 retains the existing receipt-only behavior; omission does not satisfy these
 strict customer-completion requirements. The selected SDK must preserve the
 configured value. Any explicit `requestFactBindingMode` must be `VALIDATE` or
-`RESOLVE_TRUSTED` and survive native typed serialization; 0.3.5
+`RESOLVE_TRUSTED` and survive native typed serialization. Python SDK 0.3.6
 preserves both explicit modes. Older 0.3.3 clients cannot preserve them.
 Omission retains legacy validation. These checks
 run before output or Catalog/launch writes. There is no transport bridge, manual
@@ -436,5 +436,5 @@ executable or start another coordinator.
 packages the launcher, selected scenario and private-network image topology. Use images
 and a platform with the capabilities required by the selected configuration;
 the source templates do not update existing published images or archives.
-Current domain source uses Java SDK 0.4.5, and the customer templates use Python
-SDK 0.3.5. If you customize the templates, use a tools image with a compatible SDK.
+Current domain source uses Java SDK 0.4.6, and the customer templates use Python
+SDK 0.3.6. If you customize the templates, use a tools image with a compatible SDK.
