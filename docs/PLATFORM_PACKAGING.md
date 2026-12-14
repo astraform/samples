@@ -49,10 +49,9 @@ per-user authentication, high availability or a production certification.
   through the SDK. Add customer MCP tools or a native domain provider only when
   your scenario needs them.
 
-Current Java provider source targets `ai.astraform:sdk-java:0.4.5`; Python
-bank/advice source targets `astraform-sdk==0.3.5`. Both are published on Maven
-Central/PyPI and use published contracts **1.2.3**. Source builds use those
-registry packages; Python installs use the checked-in registry locks.
+Current Java provider builds use `ai.astraform:sdk-java:0.4.6` from Maven
+Central. The Python bank and advice agent use `astraform-sdk==0.3.6` from
+PyPI with the checked-in registry locks. Both SDKs use contracts **1.2.6**.
 Each SDK includes its generated platform client and domain authoring interfaces;
 no second platform-client package is needed. Customer launch/export uses that
 generated client. Monthly banking omits `completionPolicy.requireCustomerFinish`;
@@ -180,7 +179,8 @@ keep the matching images, configuration and scripts together.
 
 | Samples | Platform baseline | Java SDK | Python SDK | Contracts |
 | --- | --- | --- | --- | --- |
-| v0.2.1 through v0.2.3 | v0.4.0 | 0.4.5 | 0.3.5 | 1.2.3 |
+| v0.2.3 source | v0.4.0 | 0.4.6 | 0.3.6 | 1.2.6 |
+| v0.2.1 and v0.2.2 | v0.4.0 | 0.4.5 | 0.3.5 | 1.2.3 |
 | v0.2.0 | v0.4.0 | 0.4.4 | 0.3.4 | 1.2.2 |
 | v0.1.0 | v0.2.0 | 0.4.2 (source only) | 0.3.2 | 1.2.0 |
 
