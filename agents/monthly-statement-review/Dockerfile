@@ -34,7 +34,7 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
     useradd --uid 10001 --create-home astraform
 
 COPY --chmod=0644 agents/monthly-statement-review/app.py ./
-COPY --chmod=0644 agents/monthly-statement-review/input.schema.json agents/monthly-statement-review/bank-backend.input.schema.json agents/monthly-statement-review/output.schema.json ./
+COPY --chmod=0644 agents/monthly-statement-review/bank-backend.input.schema.json agents/monthly-statement-review/output.schema.json ./
 COPY --chmod=0644 starters/monthly-statement-review/run-customer.py starters/monthly-statement-review/customer-run-evidence.py starters/monthly-statement-review/scenario.json ./
 
 COPY --chmod=0644 agents/monthly-statement-review/LICENSE agents/monthly-statement-review/NOTICE /usr/share/licenses/astraform-banking-advice/

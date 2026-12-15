@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Bank-backed statement advice request v1",
-  "description": "Read-only advice from partner-owned bank records. The customer supplies schemaVersion, customerMessage and optionally statementPeriod to select a closing month. Without statementPeriod, advice uses the latest issued statement; dates in customerMessage do not select a period. An unavailable requested month returns need_information, never a different month's statement. Astraform adds trusted customer references after the model decision; supplied statement facts are not part of this mode.",
+  "description": "Read-only advice from partner-owned bank records. The customer supplies schemaVersion, customerMessage and optionally statementPeriod to select a closing month. Without statementPeriod, advice uses the latest issued statement; dates in customerMessage do not select a period. An unavailable requested month returns need_information, never a different month's statement. Astraform adds trusted customer references before dispatch. The agent rejects customer-supplied statement fields.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -29,7 +29,7 @@
     "astraformCustomerContexts": {
       "type": "array",
       "maxItems": 8,
-      "description": "Reserved host-supplied references from the accepted launch. The model must not choose identities or read guards; Astraform overwrites this field before dispatch. Reference-state simulations include the accepted bank context, version and logical time in readContext. Backend mode requires a reference for its configured binding.",
+      "description": "Reserved host-supplied references from the accepted launch. The model must not choose identities or read guards; Astraform overwrites this field before dispatch. Reference-state simulations include the accepted bank context, version and logical time in readContext. The bank lookup requires a reference for its configured binding.",
       "items": {
         "type": "object",
         "additionalProperties": false,

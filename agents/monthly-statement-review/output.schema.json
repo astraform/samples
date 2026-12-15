@@ -9,7 +9,8 @@
     "readOnly",
     "message",
     "missingFields",
-    "statement"
+    "statement",
+    "bankingContext"
   ],
   "properties": {
     "schemaVersion": {
@@ -33,7 +34,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4096,
-      "description": "Actual model-authored answer to the customer question using the provided bank records (or supplied legacy fields), returned without prose repair. A successful receipt does not prove the answer is factually correct."
+      "description": "Actual model-authored answer to the customer question using the selected bank records, returned without prose repair. A successful receipt does not prove the answer is factually correct."
     },
     "statementPeriod": {
       "type": "string",
@@ -59,7 +60,7 @@
     "statement": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The selected bank statement in backend mode, or supplied fields in legacy mode; no statement values are synthesized.",
+      "description": "The selected issued statement from the bank, or an empty object when unavailable.",
       "properties": {
         "billId": {
           "type": "string",
@@ -68,16 +69,10 @@
           "pattern": "\\S"
         },
         "accountId": {
-          "type": [
-            "string",
-            "integer"
-          ],
-          "description": "Numeric IDs must fit I-JSON's exact integer range; larger identifiers are preserved as strings.",
+          "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "pattern": "\\S",
-          "minimum": 0,
-          "maximum": 9007199254740991
+          "pattern": "\\S"
         },
         "closingAmount": {
           "type": [
@@ -124,7 +119,7 @@
         "version",
         "logicalTimeEpochMs"
       ],
-      "description": "Bank-owned state identity returned by the successful backend lookup. Absent in legacy supplied-statement mode.",
+      "description": "Bank-owned state identity returned by the successful backend lookup.",
       "properties": {
         "contextRef": {
           "type": "string",

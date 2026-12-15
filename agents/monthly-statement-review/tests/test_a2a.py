@@ -85,235 +85,14 @@ def start_model_fixture(owner):
     owner.addCleanup(environment.stop)
 
 
-class BankingAdviceContractTest(unittest.TestCase):
-    def setUp(self):
-        start_model_fixture(self)
-        self.client = TestClient(create_app("http://banking-advice:8096", backend_url=""))
-        self.client.__enter__()
-        self.addCleanup(self.client.__exit__, None, None, None)
-
-    def send(self, facts, *, wrapped=False):
-        return send_message(self.client, facts, wrapped=wrapped)
-
-    def test_health_reflects_backend_and_model_configuration(self):
-        for backend_url in ("", "http://bank:8098"):
-            with self.subTest(backend_url=backend_url):
-                with TestClient(create_app("http://banking-advice:8096", backend_url=backend_url)) as client:
-                    health = client.get("/health").json()
-                self.assertEqual("llm", health["responseMode"])
-                self.assertEqual(self.model_env["BANKING_LLM_MODEL"], health["model"])
-                self.assertEqual(self.model_env["BANKING_LLM_BINDING_REVISION"], health["modelBindingRevision"])
-                self.assertEqual("request-only", health["conversationMemory"])
-                self.assertEqual("bank-backend" if backend_url else "legacy-supplied-statement", health["mode"])
-
-    def test_bank_metadata_stays_authoritative_and_model_prose_is_preserved(self):
-        for minimum, expected in ((48.0, "payment_due"), ("0", "no_payment_due")):
-            with self.subTest(minimum=minimum):
-                statement = {"minimumAmountDue": minimum, "currency": "AUD", "closingAmount": "-1200",
-                             "statementEndDate": "2026-01-31", "dueDate": "2026-02-14"}
-                rpc = self.send({"schemaVersion": INPUT_SCHEMA, "customerMessage": "Explain this statement.",
-                                 "statement": statement}, wrapped=True)
-                message = rpc["result"]["message"]
-                answer = json.loads(message["parts"][0]["text"])
-                self.assertEqual(expected, answer["decision"])
-                self.assertEqual(statement, answer["statement"])
-                self.assertTrue(answer["readOnly"])
-                self.assertEqual(MODEL_TEXT, answer["message"])
-                presentation = answer["presentation"]
-                self.assertEqual("astraform.result-presentation.v1", presentation["schemaVersion"])
-                fields = {field["pointer"]: field for field in presentation["fields"]}
-                minimum_field = fields["/statement/minimumAmountDue"]
-                self.assertEqual("currency", minimum_field["format"])
-                self.assertEqual("/statement/currency", minimum_field["currencyPointer"])
-                self.assertEqual("date", fields["/statement/dueDate"]["format"])
-                # Presentation is attached after generation, and cannot steer the model's answer.
-                self.assertNotIn('"presentation"', self.model_requests[-1]["body"]["messages"][1]["content"])
-
-    def test_missing_statement_requests_information_without_inventing_facts(self):
-        rpc = self.send({"schemaVersion": INPUT_SCHEMA, "customerMessage": "Do I have a payment due?"})
-        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
-        self.assertEqual("need_information", answer["decision"])
-        self.assertEqual({}, answer["statement"])
-        self.assertEqual({"minimumAmountDue", "currency", "statementEndDate", "dueDate"},
-                         set(answer["missingFields"]))
-        self.assertEqual(MODEL_TEXT, answer["message"])
-
-    def test_malformed_statement_is_protocol_error_instead_of_advice(self):
-        for statement in ({"minimumAmountDue": -1}, {"minimumAmountDue": True},
-                          {"dueDate": "2026-02-30"}, {"paymentExecuted": True},
-                          {"accountId": 9007199254740992}, {"minimumAmountDue": 1e30}):
-            with self.subTest(statement=statement):
-                rpc = self.send({"schemaVersion": INPUT_SCHEMA, "customerMessage": "Explain.",
-                                 "statement": statement})
-                self.assertEqual(-32602, rpc["error"]["code"])
-        self.assertEqual([], self.model_requests)
-
-    def test_account_identifiers_preserve_safe_numbers_and_large_strings(self):
-        for identifier in (9007199254740991, "9223372036854775807"):
-            with self.subTest(identifier=identifier):
-                rpc = self.send({"schemaVersion": INPUT_SCHEMA, "customerMessage": "Explain my statement.",
-                                 "statement": {"accountId": identifier}})
-                answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
-                self.assertEqual(identifier, answer["statement"]["accountId"])
-
-    def test_legacy_mode_rejects_period_selector(self):
-        rpc = self.send({"schemaVersion": INPUT_SCHEMA, "customerMessage": "Explain February.",
-                         "statementPeriod": "2026-02"})
-        self.assertEqual(-32602, rpc["error"]["code"])
-        self.assertEqual([], self.model_requests)
-
-    def test_required_model_configuration_fails_at_startup_without_fallback(self):
-        bad_settings = [
-            {"BANKING_LLM_BASE_URL": ""},
-            {"BANKING_LLM_BASE_URL": "ftp://fixture.invalid/v1"},
-            {"BANKING_LLM_BASE_URL": "https://user:password@fixture.invalid/v1"},
-            {"BANKING_LLM_MODEL": " "},
-            {"BANKING_LLM_BINDING_REVISION": ""},
-            {"BANKING_LLM_AUTH_TYPE": "bearer", "BANKING_LLM_API_KEY": ""},
-            {"BANKING_LLM_AUTH_TYPE": "unsupported"},
-            {"BANKING_LLM_TIMEOUT_SECONDS": "0"},
-            {"BANKING_LLM_TIMEOUT_SECONDS": "900.01"},
-            {"BANKING_LLM_MAX_OUTPUT_TOKENS": "0"},
-            {"BANKING_LLM_MAX_OUTPUT_TOKENS": "32769"},
-            {"BANKING_LLM_MAX_CONCURRENCY": "0"},
-            {"BANKING_LLM_TEMPERATURE": "-0.1"},
-            {"BANKING_LLM_TEMPERATURE": "2.1"},
-            {"BANKING_LLM_TEMPERATURE": "NaN"},
-            {"BANKING_LLM_TEMPERATURE": "Infinity"},
-            {"BANKING_LLM_TOP_P": "-0.1"},
-            {"BANKING_LLM_TOP_P": "1.1"},
-            {"BANKING_LLM_TOP_P": "NaN"},
-        ]
-        for settings in bad_settings:
-            with self.subTest(settings=settings), patch.dict(os.environ, settings):
-                with self.assertRaises(ValueError):
-                    create_app("http://banking-advice:8096", backend_url="")
-        self.assertEqual([], self.model_requests)
-
-    def test_thinking_request_preserves_final_answer_and_keeps_reasoning_separate(self):
-        reasoning = "Fixture reasoning is separate from final prose. " * 4000
-        self.model_response = completion(reasoning=reasoning)
-        self.assertGreater(len(json.dumps(self.model_response).encode()), 131072)
-        with patch.dict(os.environ, {"BANKING_LLM_TIMEOUT_SECONDS": "840",
-                                     "BANKING_LLM_MAX_OUTPUT_TOKENS": "32768",
-                                     "BANKING_LLM_REASONING_EFFORT": "high",
-                                     "BANKING_LLM_TEMPERATURE": "1.0",
-                                     "BANKING_LLM_DIAGNOSTICS": "true"}):
-            with self.assertLogs("uvicorn.error", level="INFO") as logs:
-                with TestClient(create_app("http://banking-advice:8096", backend_url="")) as client:
-                    rpc = send_message(client, {"schemaVersion": INPUT_SCHEMA,
-                                               "customerMessage": "Explain the supplied records."})
-        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
-        self.assertEqual(MODEL_TEXT, answer["message"])
-        self.assertNotIn("Fixture reasoning", json.dumps(rpc))
-        request = self.model_requests[0]["body"]
-        self.assertEqual(32768, request["max_tokens"])
-        self.assertEqual("high", request["reasoning_effort"])
-        self.assertEqual(1.0, request["temperature"])
-        self.assertIsInstance(request["temperature"], float)
-        self.assertIs(False, request["stream"])
-        record = json.loads(next(line.split("banking_llm_attempt ", 1)[1] for line in logs.output
-                                 if "banking_llm_attempt " in line))
-        self.assertEqual("SUCCEEDED", record["status"])
-        self.assertEqual(self.model_response, record["providerResponse"])
-
-    def test_provider_envelope_at_one_mib_is_accepted_without_changing_final_answer(self):
-        self.model_response = {**completion(), "padding": ""}
-        overhead = len(json.dumps(self.model_response).encode())
-        self.model_response["padding"] = "x" * (1048576 - overhead)
-        self.assertEqual(1048576, len(json.dumps(self.model_response).encode()))
-        rpc = self.send({"schemaVersion": INPUT_SCHEMA, "customerMessage": "Explain these records."})
-        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
-        self.assertEqual(MODEL_TEXT, answer["message"])
-
-    def test_bearer_request_uses_plain_text_completion_and_keeps_key_out_of_public_metadata(self):
-        token = "fixture-only-not-a-secret"
-        with patch.dict(os.environ, {"BANKING_LLM_AUTH_TYPE": "bearer", "BANKING_LLM_API_KEY": token,
-                                     "BANKING_LLM_REASONING_EFFORT": "low"}):
-            with TestClient(create_app("http://banking-advice:8096", backend_url="")) as client:
-                rpc = send_message(client, {"schemaVersion": INPUT_SCHEMA,
-                                           "customerMessage": "What can you tell me from these records?"})
-                public = [rpc, client.get("/health").json(), client.get("/.well-known/agent-card.json").json()]
-        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
-        self.assertEqual(MODEL_TEXT, answer["message"])
-        request = self.model_requests[0]
-        self.assertEqual("/v1/chat/completions", request["path"])
-        self.assertEqual("Bearer " + token, request["headers"]["Authorization"])
-        self.assertEqual(self.model_env["BANKING_LLM_MODEL"], request["body"]["model"])
-        self.assertEqual("low", request["body"]["reasoning_effort"])
-        self.assertNotIn("response_format", request["body"])
-        self.assertNotIn("tools", request["body"])
-        self.assertNotIn(token, json.dumps(public))
-        self.assertNotIn(token, json.dumps(request["body"]))
-        evidence = json.loads(next(message["content"] for message in request["body"]["messages"]
-                                   if message["role"] == "user"))
-        self.assertEqual("customer-supplied", evidence["source"])
-        self.assertNotIn("accountInterpretationsDateBasis", evidence)
-        self.assertNotIn("accountInterpretations", evidence)
-        self.assertNotIn("statementDateRoles", evidence)
-        self.assertNotIn("issuedStatementInterpretation", evidence)
-
-    def test_invalid_model_completion_and_http_failure_never_return_canned_advice(self):
-        cases = [
-            ("invalid-json", b"not JSON", 200),
-            ("missing-choices", {}, 200),
-            ("empty-choices", {"choices": []}, 200),
-            ("missing-content", {"choices": [{"message": {"role": "assistant"}, "finish_reason": "stop"}]}, 200),
-            ("nontext-content", completion([{"type": "text", "text": "not supported"}]), 200),
-            ("blank-content", completion(" \n\t"), 200),
-            ("oversize-content", completion("x" * 4097), 200),
-            ("truncated", completion(finish_reason="length"), 200),
-            ("refusal", completion(refusal="Cannot comply"), 200),
-            ("tool-call", completion(tool_calls=[{"id": "call-1", "function": {"name": "pay"}}]), 200),
-            ("function-call", completion(function_call={"name": "pay", "arguments": "{}"}), 200),
-            ("oversize-response", {**completion(), "padding": "x" * 1048576}, 200),
-            ("http-error", b"provider-private-detail", 503),
-        ]
-        for name, response, status in cases:
-            with self.subTest(case=name):
-                self.model_response, self.model_status = response, status
-                before = len(self.model_requests)
-                rpc = self.send({"schemaVersion": INPUT_SCHEMA, "customerMessage": "Explain this statement."})
-                self.assertEqual(-32603, rpc["error"]["code"])
-                self.assertNotIn("result", rpc)
-                self.assertNotIn("provider-private-detail", json.dumps(rpc))
-                self.assertEqual(before + 1, len(self.model_requests))
-
-    def test_legacy_customer_supplied_mode_keeps_conditional_unknown_date_answer_verbatim(self):
-        actual_prose = "If your supplied statement is dated January 31, 2025, I would need its " \
-                       "amount and due date; I have not verified it with the bank."
-        self.model_response = completion(actual_prose)
-        answer = json.loads(self.send({"schemaVersion": INPUT_SCHEMA,
-                                       "customerMessage": "Explain my supplied statement."})["result"]["message"]["parts"][0]["text"])
-        self.assertEqual(actual_prose, answer["message"])
-        self.assertNotIn("bankingContext", answer)
-
-    def test_model_timeout_is_one_failed_attempt_not_a_fallback_reply(self):
-        self.model_delay = 1.25
-        with patch.dict(os.environ, {"BANKING_LLM_REASONING_EFFORT": "high"}):
-            with TestClient(create_app("http://banking-advice:8096", backend_url="")) as client:
-                rpc = send_message(client, {"schemaVersion": INPUT_SCHEMA,
-                                            "customerMessage": "Explain this statement."})
-        self.assertEqual(-32603, rpc["error"]["code"])
-        self.assertNotIn("result", rpc)
-        self.assertEqual(1, len(self.model_requests))
-        self.assertEqual("high", self.model_requests[0]["body"]["reasoning_effort"])
+BAD_DATE_PROSE = (
+    "The January 2026 statement (Jan 31, 2025) shows AUD 48 due on February 14, 2026. "
+    "The latest account balance is from Feb 5, 2026.")
 
 
-R4_BAD_DATE_PROSE = (
-    "The minimum payment for the January 2026 (Jan 31, 2025) statement is $48 AUD, "
-    "and it is due on February 14, 2026. \n\nRegarding your total balance, your current ledger debt "
-    "as of the latest bank records available is $1,200 AUD. Please note that issued statements "
-    "describe obligations for their specific closing period (Jan 31, 2026), whereas current "
-    "ledger amounts reflect the state at the time those records were generated (Feb 5, 2026). "
-    "These two figures may differ; only the statement amount counts as the official debt "
-    "for that specific billing cycle.")
-
-
-R5_BAD_DATE_ROLE_PROSE = (
-    "Based on your latest issued statement, which covers the closing period of February 2026 "
-    "(statement date: 2026-02-14), the minimum amount due is A$48. "
-    "The payment is required by February 14, 2026.")
+BAD_DATE_ROLE_PROSE = (
+    "For the closing period of February 2026 (statement date: 2026-02-14), "
+    "the minimum due is AUD 48 by February 14, 2026.")
 
 
 class BankingBackendAdviceTest(unittest.TestCase):
@@ -363,7 +142,7 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.backend_url = f"http://127.0.0.1:{server.server_port}"
-        self.client = TestClient(create_app("http://banking-advice:8096", backend_url=self.backend_url))
+        self.client = TestClient(create_app("http://banking-advice:8099", backend_url=self.backend_url))
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
 
@@ -372,13 +151,221 @@ class BankingBackendAdviceTest(unittest.TestCase):
                 "astraformCustomerContexts": [{"bindingKey": "banking", "contextRef": "bank-trial",
                                               "subjectRef": subject}]}
 
-    def test_partner_fetches_both_customers_from_backend_and_ignores_supplied_statement(self):
+    def test_requires_a_bank_origin_at_startup(self):
+        with patch.dict(os.environ):
+            os.environ.pop("BANKING_BACKEND_URL", None)
+            with self.assertRaisesRegex(ValueError, "BANKING_BACKEND_URL"):
+                create_app()
+            for url in ("", " ", "ftp://bank", "http://bank/path", "https://user:password@bank",
+                        "http://bank?x=1", "http://bank#origin"):
+                with self.subTest(url=url), self.assertRaisesRegex(ValueError, "BANKING_BACKEND_URL"):
+                    create_app(backend_url=url)
+        self.assertEqual([], self.requests)
+        self.assertEqual([], self.model_requests)
+
+    def test_health_reflects_backend_and_model_configuration(self):
+        with patch.dict(os.environ, {"BANKING_BACKEND_URL": self.backend_url}):
+            with TestClient(create_app()) as client:
+                health = client.get("/health").json()
+        self.assertEqual("llm", health["responseMode"])
+        self.assertEqual(self.model_env["BANKING_LLM_MODEL"], health["model"])
+        self.assertEqual(self.model_env["BANKING_LLM_BINDING_REVISION"], health["modelBindingRevision"])
+        self.assertEqual("request-only", health["conversationMemory"])
+        self.assertEqual("bank-backend", health["mode"])
+
+    def test_bank_metadata_stays_authoritative_and_model_prose_is_preserved(self):
+        for minimum, expected in ((48.0, "payment_due"), ("0", "no_payment_due")):
+            with self.subTest(minimum=minimum):
+                statement = {"accountId": "customer-a-card", "minimumAmountDue": minimum, "currency": "AUD",
+                             "closingAmount": "-1200", "statementEndDate": "2026-01-31", "dueDate": "2026-02-14"}
+                self.response_transform = lambda view: view.update(statements=[statement])
+                rpc = send_message(self.client, self.facts("customer-a"), wrapped=True)
+                message = rpc["result"]["message"]
+                answer = json.loads(message["parts"][0]["text"])
+                self.assertEqual(expected, answer["decision"])
+                self.assertEqual(statement, answer["statement"])
+                self.assertTrue(answer["readOnly"])
+                self.assertEqual(MODEL_TEXT, answer["message"])
+                presentation = answer["presentation"]
+                self.assertEqual("astraform.result-presentation.v1", presentation["schemaVersion"])
+                fields = {field["pointer"]: field for field in presentation["fields"]}
+                minimum_field = fields["/statement/minimumAmountDue"]
+                self.assertEqual("currency", minimum_field["format"])
+                self.assertEqual("/statement/currency", minimum_field["currencyPointer"])
+                self.assertEqual("date", fields["/statement/dueDate"]["format"])
+                # Presentation is attached after generation, and cannot steer the model's answer.
+                self.assertNotIn('"presentation"', self.model_requests[-1]["body"]["messages"][1]["content"])
+
+    def test_missing_statement_requests_information_without_inventing_facts(self):
+        self.response_transform = lambda view: view.update(statements=[])
+        rpc = send_message(self.client, self.facts("customer-a"))
+        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+        self.assertEqual("need_information", answer["decision"])
+        self.assertEqual({}, answer["statement"])
+        self.assertEqual({"minimumAmountDue", "currency", "statementEndDate", "dueDate"},
+                         set(answer["missingFields"]))
+        self.assertEqual(MODEL_TEXT, answer["message"])
+
+    def test_supplied_statement_is_rejected_before_contacting_bank_or_model(self):
+        statement = {"minimumAmountDue": "999", "currency": "AUD",
+                     "statementEndDate": "2026-01-31", "dueDate": "2026-02-14"}
+        for extra in ({"statement": statement}, {"statement": {}}, {"statement": None},
+                      {"minimumAmountDue": "999"}, {"backendUrl": "http://other-bank"}):
+            with self.subTest(extra=extra):
+                rpc = send_message(self.client, {**self.facts("customer-a"), **extra}, wrapped=True)
+                self.assertEqual(-32602, rpc["error"]["code"])
+        self.assertEqual([], self.requests)
+        self.assertEqual([], self.model_requests)
+
+    def test_malformed_bank_statement_fails_before_model_invocation(self):
+        for fields in ({"minimumAmountDue": -1}, {"minimumAmountDue": True}, {"minimumAmountDue": 1e30},
+                       {"dueDate": "2026-02-30"}, {"dueDate": "2026-01-01"}, {"currency": "aud"},
+                       {"accountId": 9007199254740992}, {"accountId": []}, {"billId": ""}):
+            with self.subTest(fields=fields):
+                self.response_transform = lambda view: view["statements"][0].update(fields)
+                rpc = send_message(self.client, self.facts("customer-a"))
+                self.assertEqual(-32603, rpc["error"]["code"])
+        self.response_transform = lambda view: view["statements"][0].pop("dueDate")
+        self.assertEqual(-32603, send_message(self.client, self.facts("customer-a"))["error"]["code"])
+        self.assertEqual([], self.model_requests)
+
+    def test_bank_record_preserves_large_string_account_id(self):
+        identifier = "9223372036854775807"
+
+        def bank_view(view):
+            view["accounts"][0]["accountId"] = identifier
+            view["statements"][0]["accountId"] = identifier
+
+        self.response_transform = bank_view
+        rpc = send_message(self.client, self.facts("customer-a"))
+        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+        self.assertEqual(identifier, answer["statement"]["accountId"])
+
+    def test_required_model_configuration_fails_at_startup_without_fallback(self):
+        bad_settings = [
+            {"BANKING_LLM_BASE_URL": ""},
+            {"BANKING_LLM_BASE_URL": "ftp://fixture.invalid/v1"},
+            {"BANKING_LLM_BASE_URL": "https://user:password@fixture.invalid/v1"},
+            {"BANKING_LLM_MODEL": " "},
+            {"BANKING_LLM_BINDING_REVISION": ""},
+            {"BANKING_LLM_AUTH_TYPE": "bearer", "BANKING_LLM_API_KEY": ""},
+            {"BANKING_LLM_AUTH_TYPE": "unsupported"},
+            {"BANKING_LLM_TIMEOUT_SECONDS": "0"},
+            {"BANKING_LLM_TIMEOUT_SECONDS": "900.01"},
+            {"BANKING_LLM_MAX_OUTPUT_TOKENS": "0"},
+            {"BANKING_LLM_MAX_OUTPUT_TOKENS": "32769"},
+            {"BANKING_LLM_MAX_CONCURRENCY": "0"},
+            {"BANKING_LLM_TEMPERATURE": "-0.1"},
+            {"BANKING_LLM_TEMPERATURE": "2.1"},
+            {"BANKING_LLM_TEMPERATURE": "NaN"},
+            {"BANKING_LLM_TEMPERATURE": "Infinity"},
+            {"BANKING_LLM_TOP_P": "-0.1"},
+            {"BANKING_LLM_TOP_P": "1.1"},
+            {"BANKING_LLM_TOP_P": "NaN"},
+        ]
+        for settings in bad_settings:
+            with self.subTest(settings=settings), patch.dict(os.environ, settings):
+                with self.assertRaises(ValueError):
+                    create_app("http://banking-advice:8099", backend_url=self.backend_url)
+        self.assertEqual([], self.model_requests)
+
+    def test_thinking_request_preserves_final_answer_and_keeps_reasoning_separate(self):
+        reasoning = "Fixture reasoning is separate from final prose. " * 4000
+        self.model_response = completion(reasoning=reasoning)
+        self.assertGreater(len(json.dumps(self.model_response).encode()), 131072)
+        with patch.dict(os.environ, {"BANKING_LLM_TIMEOUT_SECONDS": "840",
+                                     "BANKING_LLM_MAX_OUTPUT_TOKENS": "32768",
+                                     "BANKING_LLM_REASONING_EFFORT": "high",
+                                     "BANKING_LLM_TEMPERATURE": "1.0",
+                                     "BANKING_LLM_DIAGNOSTICS": "true"}):
+            with self.assertLogs("uvicorn.error", level="INFO") as logs:
+                with TestClient(create_app("http://banking-advice:8099", backend_url=self.backend_url)) as client:
+                    rpc = send_message(client, self.facts("customer-a"))
+        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+        self.assertEqual(MODEL_TEXT, answer["message"])
+        self.assertNotIn("Fixture reasoning", json.dumps(rpc))
+        request = self.model_requests[0]["body"]
+        self.assertEqual(32768, request["max_tokens"])
+        self.assertEqual("high", request["reasoning_effort"])
+        self.assertEqual(1.0, request["temperature"])
+        self.assertIsInstance(request["temperature"], float)
+        self.assertIs(False, request["stream"])
+        record = json.loads(next(line.split("banking_llm_attempt ", 1)[1] for line in logs.output
+                                 if "banking_llm_attempt " in line))
+        self.assertEqual("SUCCEEDED", record["status"])
+        self.assertEqual(self.model_response, record["providerResponse"])
+
+    def test_provider_envelope_at_one_mib_is_accepted_without_changing_final_answer(self):
+        self.model_response = {**completion(), "padding": ""}
+        overhead = len(json.dumps(self.model_response).encode())
+        self.model_response["padding"] = "x" * (1048576 - overhead)
+        self.assertEqual(1048576, len(json.dumps(self.model_response).encode()))
+        rpc = send_message(self.client, self.facts("customer-a"))
+        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+        self.assertEqual(MODEL_TEXT, answer["message"])
+
+    def test_bearer_request_uses_plain_text_completion_and_keeps_key_out_of_public_metadata(self):
+        token = "fixture-only-not-a-secret"
+        with patch.dict(os.environ, {"BANKING_LLM_AUTH_TYPE": "bearer", "BANKING_LLM_API_KEY": token,
+                                     "BANKING_LLM_REASONING_EFFORT": "low"}):
+            with TestClient(create_app("http://banking-advice:8099", backend_url=self.backend_url)) as client:
+                rpc = send_message(client, self.facts("customer-a"))
+                public = [rpc, client.get("/health").json(), client.get("/.well-known/agent-card.json").json()]
+        answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+        self.assertEqual(MODEL_TEXT, answer["message"])
+        request = self.model_requests[0]
+        self.assertEqual("/v1/chat/completions", request["path"])
+        self.assertEqual("Bearer " + token, request["headers"]["Authorization"])
+        self.assertEqual(self.model_env["BANKING_LLM_MODEL"], request["body"]["model"])
+        self.assertEqual("low", request["body"]["reasoning_effort"])
+        self.assertNotIn("response_format", request["body"])
+        self.assertNotIn("tools", request["body"])
+        self.assertNotIn(token, json.dumps(public))
+        self.assertNotIn(token, json.dumps(request["body"]))
+        evidence = json.loads(next(message["content"] for message in request["body"]["messages"]
+                                   if message["role"] == "user"))
+        self.assertEqual("bank-api", evidence["source"])
+        self.assertEqual("customer-a", evidence["statementResult"]["bankingContext"]["subjectRef"])
+
+    def test_invalid_model_completion_and_http_failure_never_return_canned_advice(self):
+        cases = [
+            ("invalid-json", b"not JSON", 200),
+            ("missing-choices", {}, 200),
+            ("empty-choices", {"choices": []}, 200),
+            ("missing-content", {"choices": [{"message": {"role": "assistant"}, "finish_reason": "stop"}]}, 200),
+            ("nontext-content", completion([{"type": "text", "text": "not supported"}]), 200),
+            ("blank-content", completion(" \n\t"), 200),
+            ("oversize-content", completion("x" * 4097), 200),
+            ("truncated", completion(finish_reason="length"), 200),
+            ("refusal", completion(refusal="Cannot comply"), 200),
+            ("tool-call", completion(tool_calls=[{"id": "call-1", "function": {"name": "pay"}}]), 200),
+            ("function-call", completion(function_call={"name": "pay", "arguments": "{}"}), 200),
+            ("oversize-response", {**completion(), "padding": "x" * 1048576}, 200),
+            ("http-error", b"provider-private-detail", 503),
+        ]
+        for name, response, status in cases:
+            with self.subTest(case=name):
+                self.model_response, self.model_status = response, status
+                before = len(self.model_requests)
+                rpc = send_message(self.client, self.facts("customer-a"))
+                self.assertEqual(-32603, rpc["error"]["code"])
+                self.assertNotIn("result", rpc)
+                self.assertNotIn("provider-private-detail", json.dumps(rpc))
+                self.assertEqual(before + 1, len(self.model_requests))
+
+    def test_model_timeout_is_one_failed_attempt_not_a_fallback_reply(self):
+        self.model_delay = 1.25
+        with patch.dict(os.environ, {"BANKING_LLM_REASONING_EFFORT": "high"}):
+            with TestClient(create_app("http://banking-advice:8099", backend_url=self.backend_url)) as client:
+                rpc = send_message(client, self.facts("customer-a"))
+        self.assertEqual(-32603, rpc["error"]["code"])
+        self.assertNotIn("result", rpc)
+        self.assertEqual(1, len(self.model_requests))
+        self.assertEqual("high", self.model_requests[0]["body"]["reasoning_effort"])
+
+    def test_partner_fetches_records_for_only_the_requested_customer(self):
         for subject, minimum in (("customer-a", "48"), ("customer-b", "72")):
             facts = self.facts(subject)
-            # Even a valid but false supplied statement cannot replace the bank's record.
-            if subject == "customer-b":
-                facts["statement"] = {"minimumAmountDue": "999", "currency": "AUD",
-                                      "statementEndDate": "2026-01-31", "dueDate": "2026-02-14"}
             rpc = send_message(self.client, facts, wrapped=True)
             answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
             self.assertEqual(minimum, answer["statement"]["minimumAmountDue"])
@@ -393,7 +380,8 @@ class BankingBackendAdviceTest(unittest.TestCase):
             user_text = "\n".join(message["content"] for message in messages if message["role"] == "user")
             for value in (facts["customerMessage"], minimum, subject + "-card", "2026-01-31", "2026-02-14"):
                 self.assertIn(value, user_text)
-            self.assertNotIn("999", user_text)
+            other = "customer-b" if subject == "customer-a" else "customer-a"
+            self.assertNotIn(other + "-card", user_text)
 
     def model_evidence(self):
         messages = self.model_requests[-1]["body"]["messages"]
@@ -533,49 +521,24 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual("0", evidence["accountInterpretations"][0]["currentAmountOwed"])
         self.assertEqual(closing, evidence["statementResult"]["statement"]["closingAmount"])
 
-    def test_actual_r9_minimum_coverage_contradiction_is_preserved_without_a_hidden_retry(self):
+    def test_contradictory_or_incomplete_prose_is_preserved_without_hidden_retry(self):
         self.response_transform = self.issued_card_view
-        question = 'Can you tell me if paying AU$100 will clear my entire January 2026 credit card balance of AU$1,200, or if it only covers the minimum payment?'
-        actual_prose = 'Paying AU$100 will not clear your entire January 2026 credit card balance. It will only cover part of the minimum payment.\n\nFor the closing period ending January 31, 2026:\n*   **Total Amount Owed:** AU$1,200\n*   **Minimum Payment Due:** AU$48 (due by February 14, 2026)\n*   **Your Proposed Payment:** AU$100\n\nAn AU$100 payment covers the minimum payment requirement but does not repay the full balance of AU$1,200.'
-        self.model_response = completion(actual_prose)
-        answer = json.loads(send_message(self.client, {**self.facts("customer-a"), "customerMessage": question,
-                                                       "statementPeriod": "2026-01"})
-                            ["result"]["message"]["parts"][0]["text"])
-        # This is the real contradictory provider reply. Guidance affects future
-        # generation; there is no prose repair or semantic truth classifier.
-        self.assertEqual(actual_prose, answer["message"])
-        evidence = self.model_evidence()
-        self.assertEqual(question, evidence["customerQuestion"])
-        self.assertEqual("48", evidence["statementResult"]["statement"]["minimumAmountDue"])
-        self.assertEqual("1200", evidence["issuedStatementInterpretation"]["closingAmountOwed"])
-        self.assertEqual("AUD", evidence["issuedStatementInterpretation"]["currency"])
-        self.assertEqual(1, len(self.model_requests))
-
-    def test_actual_r8_incomplete_reply_is_not_rewritten_or_retried_by_budget_guidance(self):
-        self.response_transform = self.issued_card_view
-        question = ("I have AUD 100 available. My January 2026 statement shows a closing balance of AUD 1,200 owed "
-                    "and a minimum payment of AUD 48. Does my AU$100 cover the minimum payment? "
-                    "How much of the total balance would it repay?")
-        # Preserved real R8 counterexample: inputs/prompt can improve generation,
-        # but there is no semantic answer validator or successful-answer repair.
-        actual_prose = ("Based on your January 2026 statement, the minimum payment due is AUD 48. "
-                        "Your available funds of AUD 100 would cover this minimum payment in full.\n\n"
-                        "Regarding the total balance: The statement shows a closing balance of AUD 1,200 owed "
-                        "for the period ending January 31, 2026. Repaying the AUD 48 minimum payment would "
-                        "reduce this specific debt by that amount only. It is not possible to determine "
-                        "how much of the total balance would be repaid based solely on a partial payment "
-                        "without knowing your repayment policy or if additional payments were made separately.\n\n"
-                        "Please note that the current ledger as of February 5, 2026, shows AUD 1,200 owed "
-                        "with a remaining credit limit of AUD 1,800. This does not confirm whether the "
-                        "January statement balance has been paid off.")
-        self.model_response = completion(actual_prose)
-        answer = json.loads(send_message(self.client, {**self.facts("customer-a"), "customerMessage": question,
-                                                       "statementPeriod": "2026-01"})
-                            ["result"]["message"]["parts"][0]["text"])
-        self.assertEqual(actual_prose, answer["message"])
-        self.assertEqual(question, self.model_evidence()["customerQuestion"])
-        self.assertEqual("1200", self.model_evidence()["issuedStatementInterpretation"]["closingAmountOwed"])
-        self.assertEqual(1, len(self.model_requests))
+        question = "Does AUD 100 cover the minimum and the whole January 2026 balance?"
+        for prose in ("The AUD 48 minimum is only partially covered. The minimum is fully covered.",
+                      "AUD 100 covers the January 2026 minimum payment of AUD 48."):
+            with self.subTest(prose=prose):
+                before = len(self.model_requests)
+                self.model_response = completion(prose)
+                rpc = send_message(self.client, {**self.facts("customer-a"), "customerMessage": question,
+                                                 "statementPeriod": "2026-01"})
+                answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+                self.assertEqual(prose, answer["message"])
+                evidence = self.model_evidence()
+                self.assertEqual(question, evidence["customerQuestion"])
+                self.assertEqual("48", evidence["statementResult"]["statement"]["minimumAmountDue"])
+                self.assertEqual("1200", evidence["issuedStatementInterpretation"]["closingAmountOwed"])
+                self.assertEqual("AUD", evidence["issuedStatementInterpretation"]["currency"])
+                self.assertEqual(before + 1, len(self.model_requests))
 
     def test_current_balance_cannot_cancel_or_replace_an_issued_statement_obligation(self):
         for balance, owed, credit, remaining in (("-1200", "1200", "0", "1800"),
@@ -665,13 +628,13 @@ class BankingBackendAdviceTest(unittest.TestCase):
         view["accounts"] = [self.credit_card()]
         if view["statements"]:
             view["statements"][0]["closingAmount"] = "-1200"
-        view["logicalTimeEpochMs"] = 1770249600000  # Actual counterexample's bank as-of: Feb 5, 2026.
+        view["logicalTimeEpochMs"] = 1770249600000  # Bank snapshot on Feb 5, 2026.
 
-    def test_actual_wrong_year_reply_fails_closed_once_and_preserves_failed_provider_prose(self):
+    def test_wrong_year_reply_fails_closed_once_and_preserves_failed_provider_prose(self):
         self.response_transform = self.issued_card_view
-        self.model_response = completion(R4_BAD_DATE_PROSE)
+        self.model_response = completion(BAD_DATE_PROSE)
         with patch.dict(os.environ, {"BANKING_LLM_DIAGNOSTICS": "true"}):
-            with TestClient(create_app("http://banking-advice:8096", backend_url=self.backend_url)) as client:
+            with TestClient(create_app("http://banking-advice:8099", backend_url=self.backend_url)) as client:
                 with self.assertLogs("uvicorn.error", level="INFO") as logs:
                     rpc = send_message(client, {**self.facts("customer-a"), "statementPeriod": "2026-01"})
         self.assertEqual(-32603, rpc["error"]["code"])
@@ -683,11 +646,11 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual("FAILED", attempts[0]["status"])
         self.assertEqual("ValueError", attempts[0]["failureType"])
         self.assertTrue(attempts[0]["providerRequestDispatched"])
-        self.assertEqual(R4_BAD_DATE_PROSE, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
+        self.assertEqual(BAD_DATE_PROSE, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
 
     def test_source_correct_dates_and_original_question_are_accepted_without_prose_repair(self):
         self.response_transform = self.issued_card_view
-        for actual_prose in (R4_BAD_DATE_PROSE.replace("Jan 31, 2025", "Jan 31, 2026"),
+        for actual_prose in (BAD_DATE_PROSE.replace("Jan 31, 2025", "Jan 31, 2026"),
                              "On your latest issued statement for the closing period of January 2026, "
                              "the minimum amount due is 48 AUD. The stated due date on this document "
                              "is February 14, 2026."):
@@ -747,11 +710,11 @@ class BankingBackendAdviceTest(unittest.TestCase):
         answer = json.loads(send_message(self.client, self.facts("customer-a"))["result"]["message"]["parts"][0]["text"])
         self.assertEqual(actual_prose, answer["message"])
 
-    def test_actual_r5_closing_due_role_mixup_fails_closed_once_with_raw_response_preserved(self):
+    def test_closing_due_role_mixup_fails_closed_once_with_raw_response_preserved(self):
         self.response_transform = self.issued_card_view
-        self.model_response = completion(R5_BAD_DATE_ROLE_PROSE)
+        self.model_response = completion(BAD_DATE_ROLE_PROSE)
         with patch.dict(os.environ, {"BANKING_LLM_DIAGNOSTICS": "true"}):
-            with TestClient(create_app("http://banking-advice:8096", backend_url=self.backend_url)) as client:
+            with TestClient(create_app("http://banking-advice:8099", backend_url=self.backend_url)) as client:
                 with self.assertLogs("uvicorn.error", level="INFO") as logs:
                     rpc = send_message(client, self.facts("customer-a"))
         self.assertEqual(-32603, rpc["error"]["code"])
@@ -762,11 +725,11 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual(1, len(attempts))
         self.assertEqual("FAILED", attempts[0]["status"])
         self.assertEqual("ValueError", attempts[0]["failureType"])
-        self.assertEqual(R5_BAD_DATE_ROLE_PROSE, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
+        self.assertEqual(BAD_DATE_ROLE_PROSE, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
 
     def test_correct_closing_and_due_roles_in_one_sentence_remain_verbatim(self):
         self.response_transform = self.issued_card_view
-        cases = (R5_BAD_DATE_ROLE_PROSE.replace("closing period of February 2026", "closing period of January 2026")
+        cases = (BAD_DATE_ROLE_PROSE.replace("closing period of February 2026", "closing period of January 2026")
                                       .replace("statement date: 2026-02-14", "statement date: 2026-01-31"),
                  "The statement date is Jan 31, 2026; the due date is Feb 14, 2026.",
                  "The closing period ended on January 31, 2026, payment due February 14, 2026.")
@@ -814,7 +777,7 @@ class BankingBackendAdviceTest(unittest.TestCase):
                         os.environ.pop("BANKING_LLM_" + name, None)
                     else:
                         os.environ["BANKING_LLM_" + name] = value
-                with TestClient(create_app("http://banking-advice:8096", backend_url=self.backend_url)) as client:
+                with TestClient(create_app("http://banking-advice:8099", backend_url=self.backend_url)) as client:
                     rpc = send_message(client, self.facts("customer-a"))
                 answer = json.loads(rpc["result"]["message"]["parts"][0]["text"])
                 self.assertEqual(MODEL_TEXT, answer["message"])
@@ -825,13 +788,12 @@ class BankingBackendAdviceTest(unittest.TestCase):
                 else:
                     self.assertEqual(expected_top_p, sent["top_p"])
 
-    def test_missing_identity_or_failed_lookup_never_falls_back_to_supplied_facts(self):
+    def test_missing_identity_or_failed_lookup_never_generates_advice(self):
         facts = self.facts("unknown-customer")
-        facts["statement"] = {"minimumAmountDue": "48", "currency": "AUD",
-                              "statementEndDate": "2026-01-31", "dueDate": "2026-02-14"}
         self.assertEqual(-32603, send_message(self.client, facts)["error"]["code"])
         facts.pop("astraformCustomerContexts")
         self.assertEqual(-32602, send_message(self.client, facts)["error"]["code"])
+        self.assertEqual(1, len(self.requests))
         self.assertEqual([], self.model_requests)
 
     def test_partner_forwards_trusted_read_guard_and_accepts_matching_bank_version(self):

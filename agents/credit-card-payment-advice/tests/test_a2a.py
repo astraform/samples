@@ -300,20 +300,13 @@ class BankingAdviceContractTest(unittest.TestCase):
         self.assertEqual("high", self.model_requests[0]["body"]["reasoning_effort"])
 
 
-R4_BAD_DATE_PROSE = (
-    "The minimum payment for the January 2026 (Jan 31, 2025) statement is $48 AUD, "
-    "and it is due on February 14, 2026. \n\nRegarding your total balance, your current ledger debt "
-    "as of the latest bank records available is $1,200 AUD. Please note that issued statements "
-    "describe obligations for their specific closing period (Jan 31, 2026), whereas current "
-    "ledger amounts reflect the state at the time those records were generated (Feb 5, 2026). "
-    "These two figures may differ; only the statement amount counts as the official debt "
-    "for that specific billing cycle.")
+WRONG_YEAR = (
+    "For January 2026 the statement closed on Jan 31, 2025. "
+    "Your minimum is AUD 48, due February 14, 2026.")
 
-
-R5_BAD_DATE_ROLE_PROSE = (
-    "Based on your latest issued statement, which covers the closing period of February 2026 "
-    "(statement date: 2026-02-14), the minimum amount due is A$48. "
-    "The payment is required by February 14, 2026.")
+SWAPPED_DATES = (
+    "The closing period of February 2026 (statement date: 2026-02-14) "
+    "has a minimum of AUD 48 due February 14, 2026.")
 
 
 class BankingBackendAdviceTest(unittest.TestCase):
@@ -533,16 +526,15 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual("0", evidence["accountInterpretations"][0]["currentAmountOwed"])
         self.assertEqual(closing, evidence["statementResult"]["statement"]["closingAmount"])
 
-    def test_actual_r9_minimum_coverage_contradiction_is_preserved_without_a_hidden_retry(self):
+    def test_minimum_coverage_contradiction_is_preserved_without_a_hidden_retry(self):
         self.response_transform = self.issued_card_view
-        question = 'Can you tell me if paying AU$100 will clear my entire January 2026 credit card balance of AU$1,200, or if it only covers the minimum payment?'
-        actual_prose = 'Paying AU$100 will not clear your entire January 2026 credit card balance. It will only cover part of the minimum payment.\n\nFor the closing period ending January 31, 2026:\n*   **Total Amount Owed:** AU$1,200\n*   **Minimum Payment Due:** AU$48 (due by February 14, 2026)\n*   **Your Proposed Payment:** AU$100\n\nAn AU$100 payment covers the minimum payment requirement but does not repay the full balance of AU$1,200.'
+        question = "Does AUD 100 cover the minimum and the full January balance?"
+        actual_prose = ("AUD 100 is too little for the AUD 48 minimum. "
+                        "It covers the minimum but falls short of AUD 1,200.")
         self.model_response = completion(actual_prose)
         answer = json.loads(send_message(self.client, {**self.facts("customer-a"), "customerMessage": question,
                                                        "statementPeriod": "2026-01"})
                             ["result"]["message"]["parts"][0]["text"])
-        # This is the real contradictory provider reply. Guidance affects future
-        # generation; there is no prose repair or semantic truth classifier.
         self.assertEqual(actual_prose, answer["message"])
         evidence = self.model_evidence()
         self.assertEqual(question, evidence["customerQuestion"])
@@ -551,23 +543,10 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual("AUD", evidence["issuedStatementInterpretation"]["currency"])
         self.assertEqual(1, len(self.model_requests))
 
-    def test_actual_r8_incomplete_reply_is_not_rewritten_or_retried_by_budget_guidance(self):
+    def test_incomplete_reply_is_not_rewritten_or_retried_by_budget_guidance(self):
         self.response_transform = self.issued_card_view
-        question = ("I have AUD 100 available. My January 2026 statement shows a closing balance of AUD 1,200 owed "
-                    "and a minimum payment of AUD 48. Does my AU$100 cover the minimum payment? "
-                    "How much of the total balance would it repay?")
-        # Preserved real R8 counterexample: inputs/prompt can improve generation,
-        # but there is no semantic answer validator or successful-answer repair.
-        actual_prose = ("Based on your January 2026 statement, the minimum payment due is AUD 48. "
-                        "Your available funds of AUD 100 would cover this minimum payment in full.\n\n"
-                        "Regarding the total balance: The statement shows a closing balance of AUD 1,200 owed "
-                        "for the period ending January 31, 2026. Repaying the AUD 48 minimum payment would "
-                        "reduce this specific debt by that amount only. It is not possible to determine "
-                        "how much of the total balance would be repaid based solely on a partial payment "
-                        "without knowing your repayment policy or if additional payments were made separately.\n\n"
-                        "Please note that the current ledger as of February 5, 2026, shows AUD 1,200 owed "
-                        "with a remaining credit limit of AUD 1,800. This does not confirm whether the "
-                        "January statement balance has been paid off.")
+        question = "Does AUD 100 cover my AUD 48 minimum? How much of AUD 1,200 does it repay?"
+        actual_prose = "Your payment covers the minimum. I cannot say how much it repays."
         self.model_response = completion(actual_prose)
         answer = json.loads(send_message(self.client, {**self.facts("customer-a"), "customerMessage": question,
                                                        "statementPeriod": "2026-01"})
@@ -665,11 +644,11 @@ class BankingBackendAdviceTest(unittest.TestCase):
         view["accounts"] = [self.credit_card()]
         if view["statements"]:
             view["statements"][0]["closingAmount"] = "-1200"
-        view["logicalTimeEpochMs"] = 1770249600000  # Actual counterexample's bank as-of: Feb 5, 2026.
+        view["logicalTimeEpochMs"] = 1770249600000  # Bank records as of Feb 5, 2026.
 
-    def test_actual_wrong_year_reply_fails_closed_once_and_preserves_failed_provider_prose(self):
+    def test_wrong_year_reply_fails_closed_once_and_preserves_failed_provider_prose(self):
         self.response_transform = self.issued_card_view
-        self.model_response = completion(R4_BAD_DATE_PROSE)
+        self.model_response = completion(WRONG_YEAR)
         with patch.dict(os.environ, {"BANKING_LLM_DIAGNOSTICS": "true"}):
             with TestClient(create_app("http://banking-advice:8096", backend_url=self.backend_url)) as client:
                 with self.assertLogs("uvicorn.error", level="INFO") as logs:
@@ -683,11 +662,11 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual("FAILED", attempts[0]["status"])
         self.assertEqual("ValueError", attempts[0]["failureType"])
         self.assertTrue(attempts[0]["providerRequestDispatched"])
-        self.assertEqual(R4_BAD_DATE_PROSE, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
+        self.assertEqual(WRONG_YEAR, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
 
     def test_source_correct_dates_and_original_question_are_accepted_without_prose_repair(self):
         self.response_transform = self.issued_card_view
-        for actual_prose in (R4_BAD_DATE_PROSE.replace("Jan 31, 2025", "Jan 31, 2026"),
+        for actual_prose in (WRONG_YEAR.replace("Jan 31, 2025", "Jan 31, 2026"),
                              "On your latest issued statement for the closing period of January 2026, "
                              "the minimum amount due is 48 AUD. The stated due date on this document "
                              "is February 14, 2026."):
@@ -747,9 +726,9 @@ class BankingBackendAdviceTest(unittest.TestCase):
         answer = json.loads(send_message(self.client, self.facts("customer-a"))["result"]["message"]["parts"][0]["text"])
         self.assertEqual(actual_prose, answer["message"])
 
-    def test_actual_r5_closing_due_role_mixup_fails_closed_once_with_raw_response_preserved(self):
+    def test_closing_due_role_mixup_fails_closed_once_with_raw_response_preserved(self):
         self.response_transform = self.issued_card_view
-        self.model_response = completion(R5_BAD_DATE_ROLE_PROSE)
+        self.model_response = completion(SWAPPED_DATES)
         with patch.dict(os.environ, {"BANKING_LLM_DIAGNOSTICS": "true"}):
             with TestClient(create_app("http://banking-advice:8096", backend_url=self.backend_url)) as client:
                 with self.assertLogs("uvicorn.error", level="INFO") as logs:
@@ -762,11 +741,11 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual(1, len(attempts))
         self.assertEqual("FAILED", attempts[0]["status"])
         self.assertEqual("ValueError", attempts[0]["failureType"])
-        self.assertEqual(R5_BAD_DATE_ROLE_PROSE, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
+        self.assertEqual(SWAPPED_DATES, attempts[0]["providerResponse"]["choices"][0]["message"]["content"])
 
     def test_correct_closing_and_due_roles_in_one_sentence_remain_verbatim(self):
         self.response_transform = self.issued_card_view
-        cases = (R5_BAD_DATE_ROLE_PROSE.replace("closing period of February 2026", "closing period of January 2026")
+        cases = (SWAPPED_DATES.replace("closing period of February 2026", "closing period of January 2026")
                                       .replace("statement date: 2026-02-14", "statement date: 2026-01-31"),
                  "The statement date is Jan 31, 2026; the due date is Feb 14, 2026.",
                  "The closing period ended on January 31, 2026, payment due February 14, 2026.")

@@ -54,9 +54,9 @@ separately by reading the customer's question and the actual answer.
 
 The starter sets `BANKING_BACKEND_URL` to the bank's HTTP origin,
 `BANKING_CUSTOMER_BINDING_KEY` to `banking` and `BANKING_ADVICE_AGENT_URL`
-to the agent's Docker network origin on port 8099. Keep the backend URL set.
-Omitting it switches to the separate [supplied statement input](input.schema.json)
-and skips the bank lookup.
+to the agent's Docker network origin on port 8099. The agent requires a
+bank URL at startup and rejects requests containing statement fields. If the
+bank lookup fails, the agent returns an error before contacting the model.
 
 Set the following in the initialized starter's `private/partner.env`.
 
