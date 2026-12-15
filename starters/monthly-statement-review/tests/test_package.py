@@ -13,7 +13,6 @@ import unittest
 from unittest.mock import patch
 
 STARTER = Path(__file__).resolve().parents[1]
-BANKS = ("java",)
 SCENARIO = "monthly"
 
 SPEC = importlib.util.spec_from_file_location(
@@ -215,21 +214,28 @@ class BankingStarterPackageTest(unittest.TestCase):
             packager.package("v0.1.0", self.images, self.output, source_revision=self.source_revision, platform_release="v0.3.0")
         self.assertEqual(before, original.read_bytes())
 
-    def test_all_bank_scenario_variants_preserve_implementation_and_platform_requirements(self):
-        for bank in BANKS:
-            tags = {key: "astraform-test/" + key + ":review" for key in self.images}
-            with self.subTest(bank=bank), patch.object(packager.subprocess, "check_output", return_value="sha256:" + "b" * 64):
-                bundle = packager.package("v0.1.0", tags, self.output / bank, True, self.source_revision, bank)
-                manifest = json.loads((bundle / "bundle-manifest.json").read_text())
-                configuration = json.loads((bundle / "starter-config.json").read_text())
-                self.assertTrue(manifest["localVerificationOnly"])
-                self.assertEqual(bank, configuration["bankImplementation"])
-                self.assertEqual(SCENARIO, configuration["scenario"])
-                self.assertEqual(8092 if bank == "python" else 8094, configuration["bankPort"])
-                self.assertEqual("banking-python" if bank == "python" else "banking", configuration["domainId"])
-                self.assertEqual(SCENARIO == "monthly", configuration["nativeDomainEnabled"])
+    def test_monthly_bundle_uses_native_java_bank(self):
+        tags = {key: "astraform-test/" + key + ":review" for key in self.images}
+        with patch.object(packager.subprocess, "check_output", return_value="sha256:" + "b" * 64):
+            bundle = packager.package("v0.1.0", tags, self.output / "java", True, self.source_revision, "java")
+            manifest = json.loads((bundle / "bundle-manifest.json").read_text())
+            configuration = json.loads((bundle / "starter-config.json").read_text())
+            self.assertTrue(manifest["localVerificationOnly"])
+            self.assertEqual("java", configuration["bankImplementation"])
+            self.assertEqual(SCENARIO, configuration["scenario"])
+            self.assertEqual(8094, configuration["bankPort"])
+            self.assertEqual("banking", configuration["domainId"])
+            self.assertIs(configuration["nativeDomainEnabled"], True)
 
-    def test_declared_domain_tracks_selected_bank_variant_in_hash_verified_archive(self):
+    def test_monthly_refuses_a_mismatched_provider_before_checking_images(self):
+        self.scenario["launchRequestTemplate"]["domainId"] = "banking-python"
+        (self.root / packager.FILES["scenario.json"]).write_text(json.dumps(self.scenario))
+        with patch.object(packager.subprocess, "check_output") as docker:
+            with self.assertRaisesRegex(ValueError, "domainId"):
+                packager.package("v0.1.0", self.images, self.output, True)
+            docker.assert_not_called()
+
+    def test_monthly_archive_preserves_the_declared_banking_domain(self):
         self.scenario['launchRequestTemplate']['domainId'] = 'banking'
         (self.root / packager.FILES["scenario.json"]).write_text(json.dumps(self.scenario))
         with patch.object(packager.subprocess, 'check_output') as docker:
@@ -238,31 +244,29 @@ class BankingStarterPackageTest(unittest.TestCase):
                                   False, self.source_revision, platform_release='v0.3.0')
             docker.assert_not_called()
         self.assertFalse((self.output / 'public').exists())
-        for bank in BANKS:
-            with self.subTest(bank=bank), patch.object(packager.subprocess, 'check_output', side_effect=self.registry):
-                bundle = packager.package('v0.1.0', self.images, self.output / bank,
-                                          False, self.source_revision, bank, SCENARIO, 'v0.4.0')
-            configuration = json.loads((bundle / 'starter-config.json').read_text())
-            scenario = json.loads((bundle / 'scenario.json').read_text())
-            manifest = json.loads((bundle / 'bundle-manifest.json').read_text())
-            self.assertEqual(configuration['domainId'], scenario['launchRequestTemplate']['domainId'])
-            self.assertEqual(configuration['domainId'], manifest['requiredPlatform']['domainId'])
-            self.assertFalse(configuration['requiresUnreleasedPlatform'])
-            self.assertEqual('v0.4.0', manifest['requiredPlatform']['release'])
-            self.assertFalse(configuration['requiresUnreleasedCustomerSdk'])
-            self.assertIn('domainId', configuration['requiredPlatformCapabilities'])
-            self.assertIn('domainId', configuration['requiredCustomerSdkCapabilities'])
-            self.assertEqual(packager.file_hash(bundle / 'scenario.json'), manifest['files']['scenario.json']['sha256'])
-            with tarfile.open(self.output / bank / (bundle.name + '.tar.gz')) as archive:
-                self.assertEqual(scenario, json.load(archive.extractfile(bundle.name + '/scenario.json')))
+        with patch.object(packager.subprocess, 'check_output', side_effect=self.registry):
+            bundle = packager.package('v0.1.0', self.images, self.output / "java",
+                                      False, self.source_revision, "java", SCENARIO, 'v0.4.0')
+        configuration = json.loads((bundle / 'starter-config.json').read_text())
+        scenario = json.loads((bundle / 'scenario.json').read_text())
+        manifest = json.loads((bundle / 'bundle-manifest.json').read_text())
+        self.assertEqual(configuration['domainId'], scenario['launchRequestTemplate']['domainId'])
+        self.assertEqual(configuration['domainId'], manifest['requiredPlatform']['domainId'])
+        self.assertFalse(configuration['requiresUnreleasedPlatform'])
+        self.assertEqual('v0.4.0', manifest['requiredPlatform']['release'])
+        self.assertFalse(configuration['requiresUnreleasedCustomerSdk'])
+        self.assertIn('domainId', configuration['requiredPlatformCapabilities'])
+        self.assertIn('domainId', configuration['requiredCustomerSdkCapabilities'])
+        self.assertEqual(packager.file_hash(bundle / 'scenario.json'), manifest['files']['scenario.json']['sha256'])
+        with tarfile.open(self.output / "java" / (bundle.name + '.tar.gz')) as archive:
+            self.assertEqual(scenario, json.load(archive.extractfile(bundle.name + '/scenario.json')))
         # Variant selection must not rewrite the editable source scenario.
         self.assertEqual(self.scenario, json.loads((self.root / packager.FILES["scenario.json"]).read_text()))
 
     def test_public_variants_require_an_explicit_supporting_platform_release(self):
         with patch.object(packager.subprocess, "check_output") as docker:
-            for bank in BANKS:
-                with self.subTest(bank=bank), self.assertRaisesRegex(ValueError, "platform-release"):
-                    packager.package("v0.1.0", self.images, self.output, False, self.source_revision, bank)
+            with self.assertRaisesRegex(ValueError, "platform-release"):
+                packager.package("v0.1.0", self.images, self.output, False, self.source_revision, "java")
             self.scenario["launchRequestTemplate"]["completionPolicy"]["requireCustomerFinish"] = True
             (self.root / packager.FILES["scenario.json"]).write_text(json.dumps(self.scenario))
             with self.assertRaisesRegex(ValueError, "platform-release"):
@@ -296,30 +300,28 @@ class BankingStarterPackageTest(unittest.TestCase):
                 self.assertNotIn("customer-run-evidence.py", manifest["files"])
 
     def test_public_bank_variants_preserve_completion_and_native_scheduling_requirements(self):
-        for bank in BANKS:
-            for finish in (False, True):
-                selected = {"launchRequestTemplate": {"completionPolicy": {
-                    "mode": "GOAL", "requireCustomerFinish": finish}}}
-                (self.root / packager.FILES["scenario.json"]).write_text(json.dumps(selected))
-                with self.subTest(bank=bank, finish=finish), \
-                     patch.object(packager.subprocess, "check_output", side_effect=self.registry):
-                    bundle = packager.package("v0.1.0", self.images,
-                                              self.output / f"{bank}-{finish}",
-                                              False, self.source_revision, bank, SCENARIO, "v0.3.0")
-                manifest = json.loads((bundle / "bundle-manifest.json").read_text())
-                configuration = json.loads((bundle / "starter-config.json").read_text())
-                self.assertNotIn("localVerificationOnly", manifest)
-                self.assertNotIn("localImageIds", manifest)
-                self.assertFalse(configuration["requiresUnreleasedPlatform"])
-                self.assertFalse(configuration["requiresUnreleasedCustomerSdk"])
-                self.assertEqual("v0.3.0", manifest["requiredPlatform"]["release"])
-                self.assertIs(finish, manifest["requiredPlatform"]["completionPolicy.requireCustomerFinish"])
-                self.assertEqual(["completionPolicy.requireCustomerFinish"], configuration["requiredCustomerSdkCapabilities"])
-                capabilities = (["retainedParticipationSupported"] if SCENARIO == "monthly" else []) + ["completionPolicy.requireCustomerFinish"]
-                self.assertEqual(capabilities, configuration["requiredPlatformCapabilities"])
-                self.assertEqual(True if SCENARIO == "monthly" else None,
-                                 manifest["requiredPlatform"].get("retainedParticipationSupported"))
-                self.assertEqual(selected, json.loads((bundle / "scenario.json").read_text()))
+        for finish in (False, True):
+            selected = {"launchRequestTemplate": {"completionPolicy": {
+                "mode": "GOAL", "requireCustomerFinish": finish}}}
+            (self.root / packager.FILES["scenario.json"]).write_text(json.dumps(selected))
+            with self.subTest(finish=finish), \
+                 patch.object(packager.subprocess, "check_output", side_effect=self.registry):
+                bundle = packager.package("v0.1.0", self.images,
+                                          self.output / f"java-{finish}",
+                                          False, self.source_revision, "java", SCENARIO, "v0.3.0")
+            manifest = json.loads((bundle / "bundle-manifest.json").read_text())
+            configuration = json.loads((bundle / "starter-config.json").read_text())
+            self.assertNotIn("localVerificationOnly", manifest)
+            self.assertNotIn("localImageIds", manifest)
+            self.assertFalse(configuration["requiresUnreleasedPlatform"])
+            self.assertFalse(configuration["requiresUnreleasedCustomerSdk"])
+            self.assertEqual("v0.3.0", manifest["requiredPlatform"]["release"])
+            self.assertIs(finish, manifest["requiredPlatform"]["completionPolicy.requireCustomerFinish"])
+            self.assertEqual(["completionPolicy.requireCustomerFinish"], configuration["requiredCustomerSdkCapabilities"])
+            capabilities = ["retainedParticipationSupported", "completionPolicy.requireCustomerFinish"]
+            self.assertEqual(capabilities, configuration["requiredPlatformCapabilities"])
+            self.assertIs(True, manifest["requiredPlatform"]["retainedParticipationSupported"])
+            self.assertEqual(selected, json.loads((bundle / "scenario.json").read_text()))
 
     def test_public_platform_release_validation_and_local_mode_are_unambiguous(self):
         with patch.object(packager.subprocess, "check_output") as docker:
@@ -388,7 +390,7 @@ class BankingStarterInitializationTest(unittest.TestCase):
         configuration = {
             "schemaVersion": "astraform.banking-starter.configuration.v1", "bankImplementation": "java",
             "scenario": SCENARIO, "bankPort": 8094, "domainId": "banking",
-            "nativeDomainEnabled": SCENARIO == "monthly", "requiresUnreleasedPlatform": False,
+            "nativeDomainEnabled": True, "requiresUnreleasedPlatform": False,
         }
         (self.root / "starter-config.json").write_text(json.dumps(configuration))
         schema = packager.ROOT / packager.FILES["bank-backend.input.schema.json"]
@@ -546,9 +548,8 @@ class BankingStarterInitializationTest(unittest.TestCase):
     def test_mismatched_bank_metadata_is_refused_before_private_configuration_changes(self):
         path = self.root / "starter-config.json"
         metadata = json.loads(path.read_text())
-        other = "issued" if SCENARIO == "monthly" else "monthly"
         for changes in ({"bankPort": 8092},
-                        {"scenario": other, "nativeDomainEnabled": other == "monthly"},
+                        {"scenario": "issued", "nativeDomainEnabled": False},
                         {"bankImplementation": "python", "bankPort": 8092, "domainId": "banking-python",
                          "scenario": "monthly", "nativeDomainEnabled": True}):
             with self.subTest(changes=changes):

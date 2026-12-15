@@ -97,7 +97,6 @@ def initialize(platform, model=None):
         "ASTRAFORM_NETWORK": project + "_default",
         "BANKING_DB_PASSWORD": secrets.token_hex(24),
         "BANKING_SERVICE_PORT": str(port),
-        "BANKING_NATIVE_ENABLED": "false",
         "LOCAL_UID": str(os.getuid()), "LOCAL_GID": str(os.getgid()),
     }
     # Fail before changing anything if an old partial initialization exists.

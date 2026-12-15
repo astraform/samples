@@ -32,8 +32,6 @@ services:
       BANKING_DB_USERNAME: banking
       BANKING_DB_PASSWORD: ${BANKING_DB_PASSWORD}
       SERVER_PORT: ${BANKING_SERVICE_PORT:-8092}
-      ASTRAFORM_NATIVE_SIMULATION_ENABLED: ${BANKING_NATIVE_ENABLED:-false}
-      ASTRAFORM_NATIVE_SIMULATION_PROFILE: remote-domain.native-reference-state.v1
     networks:
       bank: {}
       platform:

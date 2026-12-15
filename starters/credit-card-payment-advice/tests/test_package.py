@@ -227,7 +227,7 @@ class BankingStarterPackageTest(unittest.TestCase):
                 self.assertEqual(SCENARIO, configuration["scenario"])
                 self.assertEqual(8092 if bank == "python" else 8094, configuration["bankPort"])
                 self.assertEqual("banking-python" if bank == "python" else "banking", configuration["domainId"])
-                self.assertEqual(SCENARIO == "monthly", configuration["nativeDomainEnabled"])
+                self.assertIs(configuration["nativeDomainEnabled"], False)
 
     def test_declared_domain_tracks_selected_bank_variant_in_hash_verified_archive(self):
         self.scenario['launchRequestTemplate']['domainId'] = 'banking'
@@ -315,10 +315,9 @@ class BankingStarterPackageTest(unittest.TestCase):
                 self.assertEqual("v0.3.0", manifest["requiredPlatform"]["release"])
                 self.assertIs(finish, manifest["requiredPlatform"]["completionPolicy.requireCustomerFinish"])
                 self.assertEqual(["completionPolicy.requireCustomerFinish"], configuration["requiredCustomerSdkCapabilities"])
-                capabilities = (["retainedParticipationSupported"] if SCENARIO == "monthly" else []) + ["completionPolicy.requireCustomerFinish"]
+                capabilities = ["completionPolicy.requireCustomerFinish"]
                 self.assertEqual(capabilities, configuration["requiredPlatformCapabilities"])
-                self.assertEqual(True if SCENARIO == "monthly" else None,
-                                 manifest["requiredPlatform"].get("retainedParticipationSupported"))
+                self.assertNotIn("retainedParticipationSupported", manifest["requiredPlatform"])
                 self.assertEqual(selected, json.loads((bundle / "scenario.json").read_text()))
 
     def test_public_platform_release_validation_and_local_mode_are_unambiguous(self):
@@ -388,7 +387,7 @@ class BankingStarterInitializationTest(unittest.TestCase):
         configuration = {
             "schemaVersion": "astraform.banking-starter.configuration.v1", "bankImplementation": "java",
             "scenario": SCENARIO, "bankPort": 8094, "domainId": "banking",
-            "nativeDomainEnabled": SCENARIO == "monthly", "requiresUnreleasedPlatform": False,
+            "nativeDomainEnabled": False, "requiresUnreleasedPlatform": False,
         }
         (self.root / "starter-config.json").write_text(json.dumps(configuration))
         schema = packager.ROOT / packager.FILES["bank-backend.input.schema.json"]
@@ -534,14 +533,13 @@ class BankingStarterInitializationTest(unittest.TestCase):
         self.assertIn("-bank:8092/mcp", self.runtime.read_text())
         self.assertNotIn("domain.bindings.", self.runtime.read_text())
         self.assertEqual("8092", settings["BANKING_SERVICE_PORT"])
-        self.assertEqual("false", settings["BANKING_NATIVE_ENABLED"])
+        self.assertNotIn("BANKING_NATIVE_ENABLED", settings)
 
     def test_mismatched_bank_metadata_is_refused_before_private_configuration_changes(self):
         path = self.root / "starter-config.json"
         metadata = json.loads(path.read_text())
-        other = "issued" if SCENARIO == "monthly" else "monthly"
         for changes in ({"bankPort": 8092},
-                        {"scenario": other, "nativeDomainEnabled": other == "monthly"},
+                        {"scenario": "monthly", "nativeDomainEnabled": True},
                         {"bankImplementation": "python", "bankPort": 8092, "domainId": "banking-python",
                          "scenario": "monthly", "nativeDomainEnabled": True}):
             with self.subTest(changes=changes):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the image-only banking starter; never build images or publish artifacts."""
+"""Package the monthly statement review starter with its selected images."""
 import argparse
 import gzip
 import hashlib
@@ -52,17 +52,6 @@ def declared_platform_release(local_verification, platform_release, required_cap
         require(numbers >= minimum,
                 f"{capability} requires platform v{'.'.join(map(str, minimum))} or later")
     return platform_release
-
-
-def starter_compatibility(platform_release, capabilities, *, uses_java):
-    if platform_release:
-        platform = platform_release.removeprefix("v")
-    else:
-        platform = "unreleased-local-capabilities" if capabilities else "0.2.0"
-    compatibility = {**COMPATIBILITY, "platform": platform}
-    if uses_java:
-        compatibility.update(JAVA_COMPATIBILITY)
-    return compatibility
 
 
 def file_hash(path):
@@ -155,8 +144,7 @@ def write_json(path, value):
 
 
 def package_bundle(version, images, output, source_revision, files, bundle_name,
-                   compatibility, schema_version, local_verification=False,
-                   configuration=None, required_platform=None):
+                   compatibility, local_verification, configuration, required_platform):
     """Build an allowlisted, deterministic starter archive."""
     require(re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version),
             "version must be an explicit release version such as v0.2.0 or v0.2.0-local.1")
@@ -190,22 +178,13 @@ def package_bundle(version, images, output, source_revision, files, bundle_name,
             target = bundle / filename
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, target)
-            if (filename == "scenario.json" and configuration is not None
-                    and schema_version == "astraform.banking-starter.bundle.v1"):
-                scenario = json.loads(target.read_text())
-                launch = scenario.get("launchRequestTemplate", {})
-                if "domainId" in launch:
-                    # The starter explicitly declares its provider variant; this is not tool-name inference.
-                    launch["domainId"] = configuration["domainId"]
-                    write_json(target, scenario)
         write_json(bundle / "image-lock.json", images)
         variables = IMAGE_VARIABLES
         (bundle / "release.env").write_text("".join(
             f"{variables[key]}={images[key]}\n" for key in sorted(images)), encoding="utf-8")
-        if configuration is not None:
-            write_json(bundle / "starter-config.json", configuration)
+        write_json(bundle / "starter-config.json", configuration)
         manifest = {
-            "schemaVersion": schema_version,
+            "schemaVersion": "astraform.banking-starter.bundle.v1",
             "version": version,
             "sourceRevision": source_revision,
             "compatibility": compatibility,
@@ -261,41 +240,44 @@ def package(version, images, output, local_verification=False, source_revision=N
     selected = json.loads(source.read_text())
     launch = selected.get("launchRequestTemplate", {})
     domain_present = "domainId" in launch
-    require(not domain_present or type(launch["domainId"]) is str and
-            re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", launch["domainId"]) is not None,
-            "launch.domainId must be a lowercase domain identifier when present")
+    require(not domain_present or launch["domainId"] == "banking",
+            "Monthly statements require launch.domainId to match the banking provider")
     policy = selected.get("launchRequestTemplate", {}).get("completionPolicy", {})
     finish_present = "requireCustomerFinish" in policy
     finish = policy.get("requireCustomerFinish")
     require(not finish_present or type(finish) is bool,
             "completionPolicy.requireCustomerFinish must be a Boolean when present")
-    capabilities = (["retainedParticipationSupported"] if scenario == "monthly" else []) \
-        + (["completionPolicy.requireCustomerFinish"] if finish_present else []) \
-        + (["domainId"] if domain_present else [])
+    sdk_capabilities = []
+    if finish_present:
+        sdk_capabilities.append("completionPolicy.requireCustomerFinish")
+    if domain_present:
+        sdk_capabilities.append("domainId")
+    capabilities = ["retainedParticipationSupported", *sdk_capabilities]
     platform_release = declared_platform_release(local_verification, platform_release, capabilities)
     configuration = {
         "schemaVersion": "astraform.banking-starter.configuration.v1",
         "bankImplementation": bank, "scenario": scenario,
-        "bankPort": 8092 if bank == "python" else 8094,
-        "domainId": "banking-python" if bank == "python" else "banking",
-        "nativeDomainEnabled": scenario == "monthly",
-        "requiresUnreleasedPlatform": local_verification and bool(capabilities),
+        "bankPort": 8094,
+        "domainId": "banking",
+        "nativeDomainEnabled": True,
+        "requiresUnreleasedPlatform": local_verification,
         "requiredPlatformCapabilities": capabilities,
         "requiresUnreleasedCustomerSdk": False,
-        "requiredCustomerSdkCapabilities": (["completionPolicy.requireCustomerFinish"] if finish_present else []) + (["domainId"] if domain_present else []),
+        "requiredCustomerSdkCapabilities": sdk_capabilities,
     }
-    compatibility = starter_compatibility(platform_release, capabilities, uses_java=bank == "java")
+    compatibility = {
+        **COMPATIBILITY, **JAVA_COMPATIBILITY,
+        "platform": platform_release.removeprefix("v") if platform_release else "unreleased-local-capabilities",
+    }
     required_platform = {"completionPolicy.requireCustomerFinish": finish} if finish_present else {}
     if domain_present:
         required_platform["domainId"] = configuration["domainId"]
-    if scenario == "monthly":
-        required_platform["retainedParticipationSupported"] = True
+    required_platform["retainedParticipationSupported"] = True
     if platform_release:
         required_platform["release"] = platform_release
     bundle_name = f"astraform-java-banking-monthly-starter-{version}"
     return package_bundle(version, images, output, source_revision, files, bundle_name,
-                          compatibility, "astraform.banking-starter.bundle.v1", local_verification,
-                          configuration, required_platform or None)
+                          compatibility, local_verification, configuration, required_platform)
 
 
 def main():
