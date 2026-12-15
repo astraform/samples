@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:astraform:sample:banking-customer-accounts.v1.schema.json",
+  "title": "Bank-owned customer account view",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "contextRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "subjectRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "logicalTimeEpochMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 253402300799998
+    },
+    "accounts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "productCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Sample bank product code. CC-prefixed products are credit cards; do not infer product type from the account name or balance sign."
+          },
+          "balance": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "description": "Current ledger balance at logicalTimeEpochMs. For CC-prefixed credit-card products, negative means an amount owed, zero means no current debt and positive means a credit balance. This is not the issued statement closing amount and does not prove whether its minimum payment has been paid."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "limit": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "description": "Modeled credit limit for a CC-prefixed credit-card product. Remaining modeled credit limit is max(0, limit - max(0, -balance)); it is not guaranteed purchasing authorization. Pending authorizations, holds and other restrictions are not included in this view."
+          },
+          "currentMinPayment": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "description": "Most recently calculated minimum payment. Use the selected issued statement minimumAmountDue and dueDate for that statement; this field does not prove payment settlement or predict future minimums."
+          }
+        },
+        "required": [
+          "accountId",
+          "name",
+          "productCode",
+          "balance",
+          "currency"
+        ]
+      }
+    },
+    "statements": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "billId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "accountId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "closingAmount": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "description": "Ledger balance when this statement closed. For a CC-prefixed credit-card account, a negative amount represents money owed. It may differ from the current account balance."
+          },
+          "minimumAmountDue": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "maxLength": 40,
+            "description": "Bank-recorded minimum amount for this issued statement and its dueDate. Preserve this recorded amount even if the current account balance differs; this view does not prove whether it was paid and does not provide future minimum-payment policy."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "statementStartDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "statementEndDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "billId",
+          "accountId",
+          "closingAmount",
+          "minimumAmountDue",
+          "currency",
+          "statementStartDate",
+          "statementEndDate",
+          "dueDate"
+        ]
+      },
+      "description": "Without statementPeriod, latest 12 statement records per customer (not a rolling 12-month filter); with statementPeriod, only statements whose end date falls in that month, selected from complete bank history. Both are oldest to newest by statement end date and bill ID. More than 100 matching statements fails rather than returning a partial month."
+    },
+    "statementPeriod": {
+      "type": "string",
+      "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])$",
+      "description": "Optional requested closing month (YYYY-MM, years 0001–9999), echoed only for a filtered partner API read. Statements are the complete matching set, at most 100; empty means no issued statement for that month.",
+      "minLength": 7,
+      "maxLength": 7
+    }
+  },
+  "required": [
+    "contextRef",
+    "subjectRef",
+    "version",
+    "logicalTimeEpochMs",
+    "accounts",
+    "statements"
+  ]
+}

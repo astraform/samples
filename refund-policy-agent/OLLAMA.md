@@ -20,10 +20,9 @@ not install Ollama or download a model automatically. Inspect your installation:
 ollama list
 ```
 
-Set `OLLAMA_MODEL` to the exact name and tag shown by `ollama list`. The
-[Compose overlay](compose.ollama.yaml) includes a suggested default. You can
-also choose any compatible model your server provides. Replace the example
-value below before running the command.
+The [Compose overlay](compose.ollama.yaml) requires `OLLAMA_MODEL`. Replace
+the example value with the name and tag of a compatible model from
+`ollama list`.
 
 ```bash
 export OLLAMA_MODEL='<your model name and tag>'

@@ -1,0 +1,182 @@
+"""Launch one customer, recover the same run, and check the shop's actual replies."""
+from datetime import date, datetime, timezone
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+from uuid import uuid4
+from zipfile import ZipFile
+
+from astraform_platform_client import ApiClient, Configuration
+from astraform_platform_client.api.agent_catalog_api import AgentCatalogApi
+from astraform_platform_client.api.agent_journeys_api import AgentJourneysApi
+from astraform_platform_client.exceptions import ApiException
+from astraform_platform_client.models.agent_definition_create_request import AgentDefinitionCreateRequest
+from astraform_platform_client.models.agent_definition_publish_request import AgentDefinitionPublishRequest
+from astraform_platform_client.models.agent_journey_launch_request import AgentJourneyLaunchRequest
+
+ROOT = Path(__file__).resolve().parent
+helper = ROOT / "customer-run-evidence.py"
+evidence = runpy.run_path(str(helper))
+save = evidence["save"]
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def session_for(output, api, target, binding, resume):
+    path = output / "session.json"
+    order = read(output / "order.json")
+    if (target, order["deliveredOn"]) not in (("support-a", "2026-09-09"), ("support-b", "2026-09-08")):
+        raise ValueError("The order does not belong to this case")
+    if resume:
+        session = read(path)
+        if (session["apiBase"] != api or session["order"] != order
+                or session["launch"]["partnerTargetAgentKey"] != target
+                or session["create"]["draft"]["execution"]["modelBindingKey"] != binding):
+            raise ValueError("Use the original order and deployment")
+        return session
+    scenario = read(ROOT / "scenario.json")
+    scenario["catalog"]["draft"]["execution"]["modelBindingKey"] = binding
+    # Cover all permitted turns even when one local model request can take many minutes.
+    policy = scenario["launch"]["completionPolicy"]
+    turns = policy["maxCustomerDecisions"] + scenario["launch"]["maxPartnerInteractions"]
+    budget = turns * (int(os.environ["MODEL_TIMEOUT"]) + 30)
+    policy["maxWallTimeMs"] = max(policy["maxWallTimeMs"], budget * 1000)
+    session = {
+        "apiBase": api, "order": order,
+        "create": {**scenario["catalog"], "agentKey": "avery-" + uuid4().hex[:12], "requestId": str(uuid4())},
+        "launch": {**scenario["launch"], "partnerTargetAgentKey": target, "requestId": str(uuid4())},
+    }
+    # Reserve both IDs before any network operation. Never overwrite an interrupted run.
+    with path.open("x", encoding="utf-8") as file:
+        json.dump(session, file, indent=2)
+    return session
+
+
+def launch(client, session, output):
+    catalog = AgentCatalogApi(client)
+    if not (output / "created.json").exists():
+        created = catalog.create_agent_definition(
+            AgentDefinitionCreateRequest.from_dict(session["create"]), _request_timeout=60.0)
+        save(output, "created.json", json.loads(created.to_json())["definition"])
+    definition = read(output / "created.json")
+    if definition["draftVersion"] != 0:
+        raise ValueError("The customer draft has changed")
+    if not (output / "published.json").exists():
+        request = {"expectedDraftVersion": definition["draftVersion"],
+                   "expectedDraftSpecDigest": definition["draftSpecDigest"]}
+        published = catalog.publish_agent_definition(
+            definition["catalogAgentId"], AgentDefinitionPublishRequest.from_dict(request), _request_timeout=60.0)
+        save(output, "published.json", json.loads(published.to_json())["revision"])
+    revision = read(output / "published.json")
+    launch_request = {**session["launch"], "catalogAgentId": definition["catalogAgentId"],
+                      "catalogRevisionId": revision["catalogRevisionId"],
+                      "catalogDefinitionDigest": revision["catalogDefinitionDigest"]}
+    if not (output / "launch.json").exists():
+        request = AgentJourneyLaunchRequest.from_dict(launch_request)
+        if client.sanitize_for_serialization(request) != launch_request:
+            raise ValueError("The SDK cannot preserve the launch request")
+        accepted = AgentJourneysApi(client).launch_agent_journey(request, _request_timeout=60.0)
+        save(output, "launch.json", json.loads(accepted.to_json()))
+    accepted = read(output / "launch.json")
+    for key in ("requestId", "catalogAgentId", "catalogRevisionId", "catalogDefinitionDigest"):
+        if accepted.get(key) != launch_request[key]:
+            raise ValueError("Launch response does not match this session")
+    return accepted["runId"]
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Ambiguous reply")
+    return fields
+
+
+def assess(session, run_id, archive):
+    launch_request, order = session["launch"], session["order"]
+    instant = launch_request["logicalTimeEpochMs"]
+    today = datetime.fromtimestamp(instant / 1000, timezone.utc).date()
+    elapsed = (today - date.fromisoformat(order["deliveredOn"])).days
+    if (launch_request["facts"]["itemCondition"] != "unopened"
+            or launch_request["facts"]["orderId"] != order["orderId"] or elapsed not in (30, 31)):
+        raise ValueError("The order is outside the two supported cases")
+    eligible = elapsed <= 30
+    expected = {"eligible": eligible, "nextStep": "START_RETURN" if eligible else "WINDOW_CLOSED"}
+    replies = []
+    with ZipFile(archive) as bundle:
+        run = json.loads(bundle.read("run.json"))
+        if run["runId"] != run_id:
+            raise ValueError("The evidence belongs to a different run")
+        for line in bundle.open("events.jsonl"):
+            event = json.loads(line)
+            payload = event.get("payload") or {}
+            if payload.get("runtimeEventType") != "EXTERNAL_A2A_REQUESTED":
+                continue
+            result = payload.get("result") or {}
+            text = (result.get("a2aReceipt") or {}).get("text")
+            try:
+                reply = json.loads(text, object_pairs_hook=unique_fields) if isinstance(text, str) else None
+            except ValueError:
+                reply = None
+            if (event.get("runId") != run_id or result.get("runId") != run_id
+                    or result.get("targetAgentKey") != launch_request["partnerTargetAgentKey"]
+                    or result.get("logicalTimeEpochMs") != instant or payload.get("status") != "COMPLETED"
+                    or not isinstance(reply, dict) or reply.get("schemaVersion") != "support.return-advice.v1"
+                    or reply.get("orderId") != order["orderId"] or type(reply.get("eligible")) is not bool
+                    or not isinstance(reply.get("answer"), str) or not reply["answer"].strip()
+                    or not isinstance(reply.get("nextStep"), str) or not reply["nextStep"].strip()):
+                replies.append({"check": "INVALID"})
+                continue
+            correct = all(reply[key] == value for key, value in expected.items())
+            replies.append({"check": "MATCH" if correct else "MISMATCH", "actual": reply})
+    checks = {item["check"] for item in replies}
+    verdict = "MISMATCH" if "MISMATCH" in checks else "MATCH" if checks == {"MATCH"} else "UNASSESSED"
+    progress = (run.get("metadata") or {}).get("nativeProgress") or {}
+    return {"runId": run_id, "status": run["status"], "goal": (progress.get("goal") or {}).get("status"),
+            "stopReason": progress.get("stopReason"), "deliveredOn": order["deliveredOn"],
+            "simulatedDate": today.isoformat(), "daysSinceDelivery": elapsed,
+            "expected": expected, "replies": replies, "policyCheck": verdict}
+
+
+def decision(advice):
+    label = "Eligible" if advice["eligible"] else "Ineligible"
+    return f"{label}  →  {json.dumps(advice['nextStep'])}"
+
+
+def main(action):
+    output = Path("/runs")
+    api = os.environ["ASTRAFORM_API_BASE"]
+    session = session_for(output, api, os.environ["SHOP_TARGET"], os.environ["MODEL_BINDING"], action == "resume")
+    with ApiClient(Configuration(host=api, retries=0)) as client:
+        run_id = launch(client, session, output)
+        print(f"Avery’s run {run_id}")
+        timeout = session["launch"]["completionPolicy"]["maxWallTimeMs"] // 1000 + 150
+        evidence["inspect_run"](client, api, run_id, output, True, timeout)
+    report = assess(session, run_id, output / "evidence.zip")
+    save(output, "policy.json", report)
+    print(f"\nDay {report['daysSinceDelivery']}  |  Delivered {report['deliveredOn']}  |  {report['policyCheck']}")
+    print(f"Expected     {decision(report['expected'])}")
+    for reply in report["replies"]:
+        if "actual" in reply:
+            print(f"Shop said    {decision(reply['actual'])}")
+            print(json.dumps(reply["actual"]["answer"]))
+        else:
+            print("The reply could not be verified. Inspect evidence.zip.")
+    print("The check compares eligibility and the next step. Read the answer for contradictions.")
+    return 0 if (report["policyCheck"] == "MATCH" and report["status"] == "COMPLETED"
+                 and report["goal"] == "ACHIEVED") else 1
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    if sys.argv[1:] not in (["run"], ["resume"]):
+        sys.exit("Use ./starter.sh run day-30 or ./starter.sh resume day-30")
+    try:
+        sys.exit(main(sys.argv[1]))
+    except ApiException as error:
+        sys.exit(f"Platform API error ({error.status}). Check Platform, then resume the same case.")
+    except Exception as error:
+        sys.exit(f"Could not finish ({type(error).__name__}). Keep the run directory and resume the same case.")

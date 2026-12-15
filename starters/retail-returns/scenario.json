@@ -1,0 +1,75 @@
+{
+  "catalog": {
+    "displayName": "Avery — return enquiry",
+    "description": "A customer asks the retailer whether and how to return an unopened purchase.",
+    "draft": {
+      "role": "Avery, a practical customer who prefers clear instructions",
+      "purpose": "Understand whether you can return your unopened headphones and what you need to do next.",
+      "goals": [
+        "Get a clear answer about whether order-1001 can be returned, and understand the next step or the reason it cannot be returned."
+      ],
+      "constraints": [
+        "Use information you have actually received. Treat missing information as unknown.",
+        "Do not claim that you have returned an item or received a refund when you have only asked for advice.",
+        "Avoid repeating a question that has already been answered."
+      ],
+      "additionalInstructions": "You bought headphones but no longer need them. They are unopened. Ask the retailer for help, decide whether you need clarification, and finish when you have enough information to decide what to do.",
+      "execution": {
+        "mode": "MODEL",
+        "modelBindingKey": "local-customer"
+      },
+      "tools": []
+    }
+  },
+  "launch": {
+    "instruction": "Consider your situation and decide what to do next.",
+    "facts": {
+      "customerName": "Avery",
+      "orderId": "order-1001",
+      "itemCondition": "unopened"
+    },
+    "logicalTimeEpochMs": 1791504000000,
+    "logicalHorizonEpochMs": 1791504000000,
+    "partnerTargetAgentKey": "support-a",
+    "maxPartnerInteractions": 2,
+    "completionPolicy": {
+      "mode": "GOAL",
+      "goalIndex": 0,
+      "partnerResponseConditions": [
+        {
+          "pointer": "/schemaVersion",
+          "oneOf": [
+            "support.return-advice.v1"
+          ]
+        },
+        {
+          "pointer": "/orderId",
+          "oneOf": [
+            "order-1001"
+          ]
+        },
+        {
+          "pointer": "/eligible",
+          "oneOf": [
+            true,
+            false
+          ]
+        }
+      ],
+      "requestFactBindings": [
+        {
+          "requestPointer": "/orderId",
+          "factPointer": "/orderId"
+        },
+        {
+          "requestPointer": "/itemCondition",
+          "factPointer": "/itemCondition"
+        }
+      ],
+      "maxCustomerDecisions": 4,
+      "maxWallTimeMs": 600000,
+      "maxRepeatedExchanges": 3,
+      "requestFactBindingMode": "RESOLVE_TRUSTED"
+    }
+  }
+}

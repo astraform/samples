@@ -1,4 +1,6 @@
+import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -12,11 +14,26 @@ WORKFLOW_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 PROMOTION_SCRIPT = ROOT / "scripts" / "promote-immutable-image.sh"
 
 
+IMAGES = {
+    "publish_java_image": "samples-java-spring-banking",
+    "publish_python_image": "samples-banking-starter-bank",
+    "publish_banking_advice_image": "samples-banking-starter-advice",
+    "publish_marketing_image": "samples-marketing-ops-remote",
+    "publish_creative_agency_image": "samples-marketing-ops-creative-agency",
+    "publish_monthly_bank_image": "samples-monthly-statement-review-bank",
+    "publish_monthly_advice_image": "samples-monthly-statement-review-advice",
+    "publish_retail_tools_image": "samples-retail-returns-tools",
+    "publish_campaign_tools_image": "samples-campaign-launch-readiness-tools",
+}
+
+
 class SamplesCiWorkflowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
-        cls.steps = workflow["jobs"]["publish-images"]["steps"]
+        cls.steps = workflow["jobs"]["docker"]["steps"] + workflow["jobs"]["publish-images"]["steps"]
+        # PyYAML can parse an unquoted "on" key as True.
+        cls.inputs = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]
 
     def step(self, name):
         return next(step for step in self.steps if step.get("name") == name)
@@ -64,40 +81,40 @@ class SamplesCiWorkflowTest(unittest.TestCase):
         })
         self.assertNotEqual(other_branch.returncode, 0)
 
-        banking_selection, banking_selection_output = self.run_step(
-            "Resolve image selection",
-            {
-                "GITHUB_EVENT_NAME": "workflow_dispatch",
-                "INPUT_PUBLISH_JAVA_IMAGE": "false",
-                "INPUT_PUBLISH_MARKETING_IMAGE": "false",
-                "INPUT_PUBLISH_CREATIVE_AGENCY_IMAGE": "false",
-                "INPUT_PUBLISH_PYTHON_IMAGE": "true",
-                "INPUT_PUBLISH_BANKING_ADVICE_IMAGE": "true",
-            },
-        )
-        self.assertEqual(banking_selection.returncode, 0, banking_selection.stderr)
-        self.assertEqual(
-            set(banking_selection_output.splitlines()),
-            {
-                "java=false",
-                "marketing=false",
-                "creative_agency=false",
-                "python=true",
-                "banking_advice=true",
-            },
-        )
-        empty_selection, _ = self.run_step(
-            "Resolve image selection",
-            {
-                "GITHUB_EVENT_NAME": "workflow_dispatch",
-                "INPUT_PUBLISH_JAVA_IMAGE": "false",
-                "INPUT_PUBLISH_MARKETING_IMAGE": "false",
-                "INPUT_PUBLISH_CREATIVE_AGENCY_IMAGE": "false",
-                "INPUT_PUBLISH_PYTHON_IMAGE": "false",
-                "INPUT_PUBLISH_BANKING_ADVICE_IMAGE": "false",
-            },
-        )
-        self.assertNotEqual(empty_selection.returncode, 0)
+    def selection(self, inputs, event="workflow_dispatch"):
+        result, output = self.run_step("Resolve image selection", {
+            "GITHUB_EVENT_NAME": event, "SELECTION": json.dumps(inputs),
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        values = {key: json.loads(value) for key, value in
+                  (line.split("=", 1) for line in output.splitlines())}
+        return values["builds"], values["publish"]["include"]
+
+    def test_each_input_selects_one_distinct_build(self):
+        self.assertEqual(set(self.inputs), {*IMAGES, "publish_images"})
+        self.assertTrue(all(field["default"] is False for field in self.inputs.values()))
+        for key, image in IMAGES.items():
+            with self.subTest(key=key):
+                builds, selected = self.selection({"publish_images": True, key: True})
+                self.assertEqual([entry["image"] for entry in selected], [image])
+                self.assertIn(selected[0], builds)
+                self.assertTrue((ROOT / selected[0]["file"]).is_file())
+        self.assertEqual(len({entry["file"] for entry in builds}), len(IMAGES))
+        _, selected = self.selection({"publish_images": True, "publish_banking_advice_image": True,
+                                      "publish_python_image": True})
+        self.assertEqual({entry["image"] for entry in selected},
+                         {"samples-banking-starter-advice", "samples-banking-starter-bank"})
+
+    def test_empty_publish_is_rejected_and_dry_runs_never_select_images(self):
+        empty, _ = self.run_step("Resolve image selection", {
+            "GITHUB_EVENT_NAME": "workflow_dispatch", "SELECTION": '{"publish_images":true}',
+        })
+        self.assertNotEqual(empty.returncode, 0)
+        for event, enabled in (("push", True), ("pull_request", True), ("workflow_dispatch", False)):
+            with self.subTest(event=event):
+                builds, selected = self.selection({"publish_images": enabled, "publish_java_image": True}, event)
+                self.assertEqual({entry["image"] for entry in builds}, set(IMAGES.values()))
+                self.assertEqual(selected, [])
 
     def test_promotion_never_moves_latest_and_rejects_non_release_tags(self):
         syntax = subprocess.run(
@@ -219,20 +236,21 @@ else:
                     else:
                         self.assertEqual(create_count, 0)
 
-            for sample, image in (
-                ("Python", "samples-banking-starter-bank"),
-                ("Banking Advice", "samples-banking-starter-advice"),
-            ):
-                with self.subTest(sample=sample):
+            scripts = directory_path / "scripts"
+            scripts.mkdir()
+            shutil.copyfile(PROMOTION_SCRIPT, scripts / PROMOTION_SCRIPT.name)
+            (scripts / "smoke-candidate-image.sh").write_text(
+                'echo "smoke $1 $2" >> "$FAKE_DOCKER_LOG"\nexit "$SMOKE_STATUS"\n'
+            )
+            for image in IMAGES.values():
+                with self.subTest(image=image):
                     coordinates, output = self.run_step(
-                        f"Resolve {sample} candidate coordinates",
-                        {"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"},
+                        "Resolve candidate coordinates",
+                        {"IMAGE": image, "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"},
                     )
                     self.assertEqual(coordinates.returncode, 0, coordinates.stderr)
                     values = dict(line.split("=", 1) for line in output.splitlines())
-                    self.assertEqual(
-                        values["tag"], f"ghcr.io/astraform/{image}:candidate-123-1"
-                    )
+                    self.assertEqual(values["tag"], f"ghcr.io/astraform/{image}:candidate-123-1")
                     log_path = directory_path / f"{image}.log"
                     environment = os.environ.copy()
                     environment.update(
@@ -240,20 +258,19 @@ else:
                         FAKE_DOCKER_LOG=str(log_path),
                         FAKE_DOCKER_SCENARIO="absent",
                         DIGEST=f"sha256:{source_digest}",
+                        IMAGE=image,
                         REPOSITORY=values["repository"],
                         TAG="sha-" + "a" * 40,
                         GITHUB_STEP_SUMMARY=str(directory_path / "summary"),
                     )
-                    result = subprocess.run(
-                        ["bash", "-c", self.step(
-                            f"Promote immutable {sample} manifest"
-                        )["run"]],
-                        check=False,
-                        capture_output=True,
-                        text=True,
-                        cwd=ROOT,
-                        env=environment,
-                    )
+                    command = ["bash", "-c", self.step("Smoke and promote immutable manifest")["run"]]
+                    expected_smoke = f"smoke {image} ghcr.io/astraform/{image}@sha256:{source_digest}"
+                    failed = subprocess.run(command, cwd=directory_path, capture_output=True,
+                                            env={**environment, "SMOKE_STATUS": "1"})
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertEqual(log_path.read_text().splitlines(), [expected_smoke])
+                    result = subprocess.run(command, cwd=directory_path, capture_output=True, text=True,
+                                            env={**environment, "SMOKE_STATUS": "0"})
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn(
                         f"imagetools create --tag ghcr.io/astraform/{image}:sha-{'a' * 40} "

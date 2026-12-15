@@ -15,3 +15,13 @@
 .DS_Store
 output/
 tmp/
+
+starters/*/runs/
+starters/*/private/
+**/*.egg-info/
+**/output/
+
+# Local starter builds and extracted bundles may contain private configuration and evidence.
+**/astraform-*-starter-v*/
+**/astraform-*-starter-v*.tar.gz
+**/astraform-*-starter-v*.tar.gz.sha256

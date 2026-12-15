@@ -39,6 +39,26 @@ on:
         required: false
         type: boolean
         default: false
+      publish_monthly_bank_image:
+        description: "Publish samples-monthly-statement-review-bank on manual publish"
+        required: false
+        type: boolean
+        default: false
+      publish_monthly_advice_image:
+        description: "Publish samples-monthly-statement-review-advice on manual publish"
+        required: false
+        type: boolean
+        default: false
+      publish_retail_tools_image:
+        description: "Publish samples-retail-returns-tools on manual publish"
+        required: false
+        type: boolean
+        default: false
+      publish_campaign_tools_image:
+        description: "Publish samples-campaign-launch-readiness-tools on manual publish"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,10 +79,14 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: |
-            java-spring-banking/pom.xml
+            providers/credit-card-payment-advice/java-spring-banking/pom.xml
+            providers/monthly-statement-review/java-spring-banking/pom.xml
             starter-java-spring/pom.xml
       - name: Test
-        working-directory: java-spring-banking
+        working-directory: providers/credit-card-payment-advice/java-spring-banking
+        run: mvn -B -ntp test
+      - name: Test monthly statement provider
+        working-directory: providers/monthly-statement-review/java-spring-banking
         run: mvn -B -ntp test
       - name: Verify standalone Java provider starter
         working-directory: starter-java-spring
@@ -79,13 +103,13 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: |
-            marketing-ops-remote/pom.xml
-            marketing-ops-creative-agency/pom.xml
+            providers/campaign-launch-readiness/pom.xml
+            agents/campaign-launch-readiness/pom.xml
       - name: Test
-        working-directory: marketing-ops-remote
+        working-directory: providers/campaign-launch-readiness
         run: mvn -B -ntp test
       - name: Test Marketing Ops creative agency
-        working-directory: marketing-ops-creative-agency
+        working-directory: agents/campaign-launch-readiness
         run: mvn -B -ntp test
 
   python:
@@ -116,16 +140,16 @@ jobs:
       - name: Install
         run: |
           python -m pip install 'uv==0.11.28'
-          uv sync --locked --extra test --directory python-fastapi-banking
+          uv sync --locked --extra test --directory providers/credit-card-payment-advice/python-fastapi-banking
       - name: Test
-        working-directory: python-fastapi-banking
+        working-directory: providers/credit-card-payment-advice/python-fastapi-banking
         run: uv run --locked --extra test pytest
       - name: Install profile-capable conformance SDK
-        run: uv pip install --python python-fastapi-banking/.venv/bin/python 'astraform-conformance==0.3.6'
+        run: uv pip install --python providers/credit-card-payment-advice/python-fastapi-banking/.venv/bin/python 'astraform-conformance==0.3.6'
       - name: Policy Wind Tunnel conformance
         run: |
-          PYTHONPATH="python-fastapi-banking/conformance${PYTHONPATH:+:${PYTHONPATH}}" \
-            python-fastapi-banking/.venv/bin/remote-domain-conformance \
+          PYTHONPATH="providers/credit-card-payment-advice/python-fastapi-banking/conformance${PYTHONPATH:+:${PYTHONPATH}}" \
+            providers/credit-card-payment-advice/python-fastapi-banking/.venv/bin/remote-domain-conformance \
             --app policy_wind_tunnel_app:app \
             --wind-tunnel \
             --pack-id banking-python-policy-pack \
@@ -133,6 +157,8 @@ jobs:
 
   docker:
     name: Docker Images
+    outputs:
+      publish: ${{ steps.image-selection.outputs.publish }}
     runs-on: ubuntu-24.04
     needs:
       - java
@@ -141,69 +167,66 @@ jobs:
       - release-preflight
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-      - name: Build Java sample image
-        run: docker build -f java-spring-banking/Dockerfile -t astraform/java-spring-banking:ci .
-      - name: Build Marketing Ops sample image
-        run: docker build -f marketing-ops-remote/Dockerfile -t astraform/marketing-ops-remote:ci .
-      - name: Build Marketing Ops creative-agency image
-        run: docker build -f marketing-ops-creative-agency/Dockerfile -t astraform/marketing-ops-creative-agency:ci .
-      - name: Smoke Marketing Ops creative-agency image
+      - name: Resolve image selection
+        id: image-selection
+        env:
+          SELECTION: ${{ toJSON(inputs) }}
         run: |
-          container="creative-agency-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            docker rm -f "${container}" >/dev/null 2>&1 || true
+          python3 - <<'PY'
+          import json, os
+
+          # Only the checkboxes select entries. Image and Dockerfile paths stay fixed.
+          images = {
+              "publish_java_image": ("samples-java-spring-banking", "providers/credit-card-payment-advice/java-spring-banking/Dockerfile"),
+              "publish_python_image": ("samples-banking-starter-bank", "providers/credit-card-payment-advice/python-fastapi-banking/Dockerfile"),
+              "publish_banking_advice_image": ("samples-banking-starter-advice", "agents/credit-card-payment-advice/Dockerfile"),
+              "publish_marketing_image": ("samples-marketing-ops-remote", "providers/campaign-launch-readiness/Dockerfile"),
+              "publish_creative_agency_image": ("samples-marketing-ops-creative-agency", "agents/campaign-launch-readiness/Dockerfile"),
+              "publish_monthly_bank_image": ("samples-monthly-statement-review-bank", "providers/monthly-statement-review/java-spring-banking/Dockerfile"),
+              "publish_monthly_advice_image": ("samples-monthly-statement-review-advice", "agents/monthly-statement-review/Dockerfile"),
+              "publish_retail_tools_image": ("samples-retail-returns-tools", "starters/retail-returns/Dockerfile"),
+              "publish_campaign_tools_image": ("samples-campaign-launch-readiness-tools", "starters/campaign-launch-readiness/Dockerfile"),
           }
-          trap cleanup EXIT
-          docker run -d --name "${container}" \
-            -e CREATIVE_AGENCY_GENERATION_MODE=deterministic \
-            -p 127.0.0.1:8091:8091 \
-            astraform/marketing-ops-creative-agency:ci >/dev/null
-          deadline=$((SECONDS + 120))
-          until curl -fsS --connect-timeout 2 --max-time 5 \
-              http://127.0.0.1:8091/actuator/health/readiness >/dev/null; do
-            if (( SECONDS >= deadline )); then
-              docker logs "${container}" >&2 || true
-              exit 1
-            fi
-            sleep 2
-          done
-          CREATIVE_AGENCY_A2A_URL=http://127.0.0.1:8091 \
-            ./integration/marketing-ops-a2a/check-creative-agency-a2a-v1-live.sh
-      - name: Build Python sample image
-        run: docker build -f python-fastapi-banking/Dockerfile -t astraform/python-fastapi-banking:ci .
-      - name: Build Banking Advice agent image
-        run: docker build -f banking-advice-agent/Dockerfile -t astraform/banking-advice-agent:ci .
-      - name: Smoke Banking Advice agent startup without model calls
+          inputs = json.loads(os.environ.get("SELECTION") or "{}") or {}
+          publish = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and inputs.get("publish_images") is True
+          builds = []
+          selected = []
+          for key, (name, path) in images.items():
+              item = {"image": name, "file": path}
+              builds.append(item)
+              if publish and inputs.get(key) is True:
+                  selected.append(item)
+          if publish and not selected:
+              raise SystemExit("Select at least one image to publish.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("builds=" + json.dumps(builds), file=output)
+              print("publish=" + json.dumps({"include": selected}), file=output)
+          PY
+      - name: Build and smoke all candidate images
+        env:
+          BUILDS: ${{ steps.image-selection.outputs.builds }}
         run: |
-          container="banking-advice-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            docker rm -f "${container}" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-          docker run -d --name "${container}" --network none \
-            -e BANKING_BACKEND_URL=http://127.0.0.1:1 \
-            -e BANKING_LLM_BASE_URL=http://127.0.0.1:1/v1 \
-            -e BANKING_LLM_AUTH_TYPE=none \
-            -e BANKING_LLM_MODEL=ci-startup-only \
-            -e BANKING_LLM_BINDING_REVISION=ci-startup-only \
-            astraform/banking-advice-agent:ci >/dev/null
-          deadline=$((SECONDS + 60))
-          until docker exec "${container}" python -c \
-              "import urllib.request; from astraform_platform_client import ApiClient; urllib.request.urlopen('http://127.0.0.1:8099/health', timeout=3).read()"; do
-            if (( SECONDS >= deadline )); then
-              docker logs "${container}" >&2 || true
-              exit 1
-            fi
-            sleep 2
-          done
+          set -euo pipefail
+          images="$(jq -er '.[] | [.image, .file] | @tsv' <<< "$BUILDS")"
+          while read -r image file <&3; do
+            ref="astraform/$image:ci"
+            scenario="$(cut -d/ -f2 <<< "$file")"
+            context="$(mktemp -d)"
+            git archive HEAD "starters/$scenario" "agents/$scenario" "providers/$scenario" | tar -x -C "$context"
+            docker build -f "$context/$file" -t "$ref" "$context"
+            bash scripts/smoke-candidate-image.sh "$image" "$ref"
+          done 3<<< "$images"
 
   publish-images:
-    name: Publish Sample Images
+    name: Publish ${{ matrix.image }}
+    strategy:
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.docker.outputs.publish) }}
     if: >-
       ${{
         github.event_name == 'workflow_dispatch'
         && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
-        && (inputs.publish_images == true || inputs.publish_images == 'true')
+        && inputs.publish_images == true
       }}
     runs-on: ubuntu-24.04
     permissions:
@@ -236,33 +259,6 @@ jobs:
           fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
-      - name: Resolve image selection
-        id: image-selection
-        env:
-          INPUT_PUBLISH_JAVA_IMAGE: ${{ inputs.publish_java_image }}
-          INPUT_PUBLISH_MARKETING_IMAGE: ${{ inputs.publish_marketing_image }}
-          INPUT_PUBLISH_CREATIVE_AGENCY_IMAGE: ${{ inputs.publish_creative_agency_image }}
-          INPUT_PUBLISH_PYTHON_IMAGE: ${{ inputs.publish_python_image }}
-          INPUT_PUBLISH_BANKING_ADVICE_IMAGE: ${{ inputs.publish_banking_advice_image }}
-        run: |
-          java="${INPUT_PUBLISH_JAVA_IMAGE:-false}"
-          marketing="${INPUT_PUBLISH_MARKETING_IMAGE:-false}"
-          creative_agency="${INPUT_PUBLISH_CREATIVE_AGENCY_IMAGE:-false}"
-          python="${INPUT_PUBLISH_PYTHON_IMAGE:-false}"
-          banking_advice="${INPUT_PUBLISH_BANKING_ADVICE_IMAGE:-false}"
-          if [[ "${java}" != "true" && "${marketing}" != "true" \
-                && "${creative_agency}" != "true" && "${python}" != "true" \
-                && "${banking_advice}" != "true" ]]; then
-            echo "At least one image selection input must be true." >&2
-            exit 1
-          fi
-
-          echo "java=${java}" >> "$GITHUB_OUTPUT"
-          echo "marketing=${marketing}" >> "$GITHUB_OUTPUT"
-          echo "creative_agency=${creative_agency}" >> "$GITHUB_OUTPUT"
-          echo "python=${python}" >> "$GITHUB_OUTPUT"
-          echo "banking_advice=${banking_advice}" >> "$GITHUB_OUTPUT"
-
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
         with:
           image: tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
@@ -279,283 +275,58 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve Java candidate coordinates
-        if: ${{ steps.image-selection.outputs.java == 'true' }}
-        id: java-candidate
+      - name: Extract the selected scenario
+        id: scenario
+        env:
+          DOCKERFILE: ${{ matrix.file }}
         run: |
-          repository="ghcr.io/astraform/samples-java-spring-banking"
-          tag="candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          echo "repository=${repository}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${repository}:${tag}" >> "${GITHUB_OUTPUT}"
+          set -euo pipefail
+          scenario="$(cut -d/ -f2 <<< "$DOCKERFILE")"
+          context="$(mktemp -d)"
+          git archive HEAD "starters/$scenario" "agents/$scenario" "providers/$scenario" | tar -x -C "$context"
+          test -f "$context/$DOCKERFILE"
+          echo "context=$context" >> "$GITHUB_OUTPUT"
 
-      - name: Build immutable Java candidate
-        if: ${{ steps.image-selection.outputs.java == 'true' }}
-        id: java-build
+      - name: Resolve candidate coordinates
+        id: candidate
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          repository="ghcr.io/astraform/$IMAGE"
+          echo "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "tag=$repository:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Build immutable candidate
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          context: .
-          file: java-spring-banking/Dockerfile
+          context: ${{ steps.scenario.outputs.context }}
+          file: ${{ steps.scenario.outputs.context }}/${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           push: true
-          provenance: mode=max
+          provenance: mode=min
           sbom: true
-          tags: ${{ steps.java-candidate.outputs.tag }}
+          tags: ${{ steps.candidate.outputs.tag }}
           labels: |
             org.opencontainers.image.source=https://github.com/astraform/samples
             org.opencontainers.image.revision=${{ github.sha }}
 
-      - name: Promote immutable Java manifest
-        if: ${{ steps.image-selection.outputs.java == 'true' }}
+      - name: Smoke and promote immutable manifest
         env:
-          DIGEST: ${{ steps.java-build.outputs.digest }}
-          REPOSITORY: ${{ steps.java-candidate.outputs.repository }}
+          IMAGE: ${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          REPOSITORY: ${{ steps.candidate.outputs.repository }}
           TAG: ${{ steps.image-tag.outputs.tag }}
         run: |
-          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Java build did not return an immutable digest" >&2
+          set -euo pipefail
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Build did not return an immutable digest" >&2
             exit 1
           fi
-          bash scripts/promote-immutable-image.sh \
-            samples-java-spring-banking \
-            "${TAG}" \
-            "${REPOSITORY}@${DIGEST}"
-          printf 'Java image: `%s@%s`\n' "${REPOSITORY}" "${DIGEST}" \
-            >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Resolve Marketing Ops candidate coordinates
-        if: ${{ steps.image-selection.outputs.marketing == 'true' }}
-        id: marketing-candidate
-        run: |
-          repository="ghcr.io/astraform/samples-marketing-ops-remote"
-          tag="candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          echo "repository=${repository}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${repository}:${tag}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build immutable Marketing Ops candidate
-        if: ${{ steps.image-selection.outputs.marketing == 'true' }}
-        id: marketing-build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: marketing-ops-remote/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: mode=max
-          sbom: true
-          tags: ${{ steps.marketing-candidate.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/astraform/samples
-            org.opencontainers.image.revision=${{ github.sha }}
-
-      - name: Promote immutable Marketing Ops manifest
-        if: ${{ steps.image-selection.outputs.marketing == 'true' }}
-        env:
-          DIGEST: ${{ steps.marketing-build.outputs.digest }}
-          REPOSITORY: ${{ steps.marketing-candidate.outputs.repository }}
-          TAG: ${{ steps.image-tag.outputs.tag }}
-        run: |
-          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Marketing Ops build did not return an immutable digest" >&2
-            exit 1
-          fi
-          bash scripts/promote-immutable-image.sh \
-            samples-marketing-ops-remote \
-            "${TAG}" \
-            "${REPOSITORY}@${DIGEST}"
-          printf 'Marketing Ops image: `%s@%s`\n' "${REPOSITORY}" "${DIGEST}" \
-            >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Resolve Creative Agency candidate coordinates
-        if: ${{ steps.image-selection.outputs.creative_agency == 'true' }}
-        id: creative-agency-candidate
-        run: |
-          repository="ghcr.io/astraform/samples-marketing-ops-creative-agency"
-          tag="candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          echo "repository=${repository}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${repository}:${tag}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build immutable Creative Agency candidate
-        if: ${{ steps.image-selection.outputs.creative_agency == 'true' }}
-        id: creative-agency-build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: marketing-ops-creative-agency/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: mode=max
-          sbom: true
-          tags: ${{ steps.creative-agency-candidate.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/astraform/samples
-            org.opencontainers.image.revision=${{ github.sha }}
-
-      - name: Smoke immutable Creative Agency candidate
-        if: ${{ steps.image-selection.outputs.creative_agency == 'true' }}
-        env:
-          DIGEST: ${{ steps.creative-agency-build.outputs.digest }}
-          REPOSITORY: ${{ steps.creative-agency-candidate.outputs.repository }}
-        run: |
-          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Creative Agency build did not return an immutable digest" >&2
-            exit 1
-          fi
-          container="creative-agency-publish-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            docker rm -f "${container}" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-          docker run -d --name "${container}" \
-            -e CREATIVE_AGENCY_GENERATION_MODE=deterministic \
-            -p 127.0.0.1:8091:8091 \
-            "${REPOSITORY}@${DIGEST}" >/dev/null
-          deadline=$((SECONDS + 120))
-          until curl -fsS --connect-timeout 2 --max-time 5 \
-              http://127.0.0.1:8091/actuator/health/readiness >/dev/null; do
-            if (( SECONDS >= deadline )); then
-              docker logs "${container}" >&2 || true
-              exit 1
-            fi
-            sleep 2
-          done
-          CREATIVE_AGENCY_A2A_URL=http://127.0.0.1:8091 \
-            ./integration/marketing-ops-a2a/check-creative-agency-a2a-v1-live.sh
-
-      - name: Promote immutable Creative Agency manifest
-        if: ${{ steps.image-selection.outputs.creative_agency == 'true' }}
-        env:
-          DIGEST: ${{ steps.creative-agency-build.outputs.digest }}
-          REPOSITORY: ${{ steps.creative-agency-candidate.outputs.repository }}
-          TAG: ${{ steps.image-tag.outputs.tag }}
-        run: |
-          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Creative Agency build did not return an immutable digest" >&2
-            exit 1
-          fi
-          bash scripts/promote-immutable-image.sh \
-            samples-marketing-ops-creative-agency \
-            "${TAG}" \
-            "${REPOSITORY}@${DIGEST}"
-          printf 'Creative Agency image: `%s@%s`\n' "${REPOSITORY}" "${DIGEST}" \
-            >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Resolve Python candidate coordinates
-        if: ${{ steps.image-selection.outputs.python == 'true' }}
-        id: python-candidate
-        run: |
-          repository="ghcr.io/astraform/samples-banking-starter-bank"
-          tag="candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          echo "repository=${repository}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${repository}:${tag}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build immutable Python candidate
-        if: ${{ steps.image-selection.outputs.python == 'true' }}
-        id: python-build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: python-fastapi-banking/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: mode=max
-          sbom: true
-          tags: ${{ steps.python-candidate.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/astraform/samples
-            org.opencontainers.image.revision=${{ github.sha }}
-
-      - name: Promote immutable Python manifest
-        if: ${{ steps.image-selection.outputs.python == 'true' }}
-        env:
-          DIGEST: ${{ steps.python-build.outputs.digest }}
-          REPOSITORY: ${{ steps.python-candidate.outputs.repository }}
-          TAG: ${{ steps.image-tag.outputs.tag }}
-        run: |
-          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Python build did not return an immutable digest" >&2
-            exit 1
-          fi
-          bash scripts/promote-immutable-image.sh \
-            samples-banking-starter-bank \
-            "${TAG}" \
-            "${REPOSITORY}@${DIGEST}"
-          printf 'Python image: `%s@%s`\n' "${REPOSITORY}" "${DIGEST}" \
-            >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Resolve Banking Advice candidate coordinates
-        if: ${{ steps.image-selection.outputs.banking_advice == 'true' }}
-        id: banking-advice-candidate
-        run: |
-          repository="ghcr.io/astraform/samples-banking-starter-advice"
-          tag="candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          echo "repository=${repository}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${repository}:${tag}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build immutable Banking Advice candidate
-        if: ${{ steps.image-selection.outputs.banking_advice == 'true' }}
-        id: banking-advice-build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: banking-advice-agent/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          provenance: mode=max
-          sbom: true
-          tags: ${{ steps.banking-advice-candidate.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/astraform/samples
-            org.opencontainers.image.revision=${{ github.sha }}
-
-      - name: Smoke immutable Banking Advice candidate without model calls
-        if: ${{ steps.image-selection.outputs.banking_advice == 'true' }}
-        env:
-          DIGEST: ${{ steps.banking-advice-build.outputs.digest }}
-          REPOSITORY: ${{ steps.banking-advice-candidate.outputs.repository }}
-        run: |
-          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Banking Advice build did not return an immutable digest" >&2
-            exit 1
-          fi
-          container="banking-advice-publish-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            docker rm -f "${container}" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-          docker run -d --name "${container}" --network none \
-            -e BANKING_BACKEND_URL=http://127.0.0.1:1 \
-            -e BANKING_LLM_BASE_URL=http://127.0.0.1:1/v1 \
-            -e BANKING_LLM_AUTH_TYPE=none \
-            -e BANKING_LLM_MODEL=ci-startup-only \
-            -e BANKING_LLM_BINDING_REVISION=ci-startup-only \
-            "${REPOSITORY}@${DIGEST}" >/dev/null
-          deadline=$((SECONDS + 60))
-          until docker exec "${container}" python -c \
-              "import urllib.request; from astraform_platform_client import ApiClient; urllib.request.urlopen('http://127.0.0.1:8099/health', timeout=3).read()"; do
-            if (( SECONDS >= deadline )); then
-              docker logs "${container}" >&2 || true
-              exit 1
-            fi
-            sleep 2
-          done
-
-      - name: Promote immutable Banking Advice manifest
-        if: ${{ steps.image-selection.outputs.banking_advice == 'true' }}
-        env:
-          DIGEST: ${{ steps.banking-advice-build.outputs.digest }}
-          REPOSITORY: ${{ steps.banking-advice-candidate.outputs.repository }}
-          TAG: ${{ steps.image-tag.outputs.tag }}
-        run: |
-          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Banking Advice build did not return an immutable digest" >&2
-            exit 1
-          fi
-          bash scripts/promote-immutable-image.sh \
-            samples-banking-starter-advice \
-            "${TAG}" \
-            "${REPOSITORY}@${DIGEST}"
-          printf 'Banking Advice image: `%s@%s`\n' "${REPOSITORY}" "${DIGEST}" \
-            >> "${GITHUB_STEP_SUMMARY}"
+          ref="$REPOSITORY@$DIGEST"
+          bash scripts/smoke-candidate-image.sh "$IMAGE" "$ref"
+          bash scripts/promote-immutable-image.sh "$IMAGE" "$TAG" "$ref"
+          printf '%s image: `%s`\n' "$IMAGE" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
   release-preflight:
     name: Release Preflight
@@ -569,30 +340,31 @@ jobs:
         with:
           version: "0.11.28"
           enable-cache: true
-      - name: Verify and install committed release tooling
+      - name: Install locked release tooling
+        working-directory: providers/credit-card-payment-advice/python-fastapi-banking
         run: |
-          uv lock --check --directory python-fastapi-banking
-          uv sync --locked --no-dev --no-editable --group release --directory python-fastapi-banking
-      - name: Compile canonical parity gate
-        run: uv run --locked --no-dev --no-editable --group release --project python-fastapi-banking python -m py_compile scripts/check_banking_remote_provider_parity.py
-      - name: Test release gate regressions
-        run: >-
-          uv run --locked --no-dev --no-editable --group release
-          --project python-fastapi-banking python -m unittest
-          scripts.tests.test_banking_remote_provider_parity
-          scripts.tests.test_ci_workflow
-          scripts.tests.test_banking_starter_package
-          scripts.tests.test_marketing_starter_package
-          scripts.tests.test_release
-
-      - name: Test banking customer same-run recovery
-        run: >-
-          uv run --locked --no-dev --no-editable --group release
-          --project python-fastapi-banking python -m unittest discover
-          -s banking-advice-agent/tests -p test_customer_launcher.py -v
-
-      - name: Test marketing customer same-run recovery
-        run: >-
-          uv run --locked --no-dev --no-editable --group release
-          --project python-fastapi-banking python -m unittest discover
-          -s integration/marketing-ops-a2a/tests -v
+          uv lock --check
+          uv sync --locked --no-dev --no-editable --group release
+      - name: Test release selection and publication safeguards
+        run: |
+          uv run --locked --no-dev --no-editable --group release \
+            --project providers/credit-card-payment-advice/python-fastapi-banking \
+            python -m unittest scripts.tests.test_ci_workflow scripts.tests.test_release scripts.tests.test_retail_packaging
+      - name: Test provider parity tooling
+        working-directory: providers/credit-card-payment-advice
+        run: |
+          python3 -m py_compile check_banking_remote_provider_parity.py
+          python3 -m unittest discover -s tests
+      - name: Test payment and monthly agents and starters
+        run: |
+          for scenario in credit-card-payment-advice monthly-statement-review; do
+            (cd "agents/$scenario" && uv run --locked python -m unittest discover -s tests)
+            uv run --locked --project "agents/$scenario" python -m unittest discover -s "starters/$scenario/tests"
+          done
+      - name: Test campaign launch readiness
+        run: |
+          uv run --locked --project starters/campaign-launch-readiness python -m unittest discover -s starters/campaign-launch-readiness/tests
+      - name: Test retail returns
+        run: |
+          uv run --locked --project starters/retail-returns python -m unittest discover -s agents/retail-returns/tests
+          uv run --locked --project starters/retail-returns python -m unittest discover -s starters/retail-returns/tests

@@ -139,7 +139,7 @@ class SamplesPrepareTest(unittest.TestCase):
             self.assertEqual(release.digest(self.output / asset), checksum)
 
     def test_shared_images_are_inspected_once_per_release(self):
-        verify = runpy.run_path(str(Path(__file__).resolve().parents[2] / release.BANKING_PACKAGER))["verify_images"]
+        verify = runpy.run_path(str(Path(__file__).resolve().parents[2] / release.PAYMENT_PACKAGER))["verify_images"]
         python, issued, monthly, marketing = self.configuration["starters"]
         issued["images"]["banking"] = monthly["images"]["banking"] = "registry.example/java@sha256:" + "d" * 64
         marketing["images"]["tools"] = python["images"]["advice"]
@@ -165,6 +165,31 @@ class SamplesPrepareTest(unittest.TestCase):
                 with patch.object(subprocess, "check_output", return_value=response) as inspect:
                     release.prepare(output)
                 self.assertCountEqual([call.args[0][4] for call in inspect.call_args_list], images)
+
+    def test_independent_starters_reject_images_or_packagers_from_other_scenarios(self):
+        cases = (
+            (release.PAYMENT_PACKAGER, "issued", "java", {"banking": "java-spring-banking", "advice": "banking-starter-advice"}),
+            (release.PAYMENT_PACKAGER, "issued", "python", {"banking": "banking-starter-bank", "advice": "banking-starter-advice"}),
+            (release.MONTHLY_PACKAGER, "monthly", "java", {"banking": "monthly-statement-review-bank", "advice": "monthly-statement-review-advice"}),
+            (release.CAMPAIGN_PACKAGER, "scheduled", None, {"domain": "marketing-ops-remote", "agency": "marketing-ops-creative-agency",
+                                                          "tools": "campaign-launch-readiness-tools"}),
+        )
+        starters = []
+        for packager, scenario, bank, images in cases:
+            selection = self.starter(f"{scenario}-{bank or 'campaign'}", packager, scenario, bank)
+            for role, image in images.items():
+                selection["images"][role] = f"ghcr.io/astraform/samples-{image}@sha256:" + "b" * 64
+            starters.append(selection)
+        config = {"version": "v0.2.5", "starters": starters, "platformRelease": "v0.5.2"}
+        self.assertEqual(4, len(release.reviewed_starters(config)))
+        for index, role in enumerate(("banking", "advice", "banking", "tools")):
+            invalid = copy.deepcopy(config)
+            invalid["starters"][index]["images"][role] = "ghcr.io/astraform/samples-unrelated@sha256:" + "c" * 64
+            with self.subTest(role=role, index=index), self.assertRaisesRegex(ValueError, "scenario's image"):
+                release.reviewed_starters(invalid)
+        starters[2]["packager"] = release.PAYMENT_PACKAGER
+        with self.assertRaisesRegex(ValueError, "matching scenario"):
+            release.reviewed_starters(config)
 
     def test_historical_v010_selection_omits_new_packager_flags(self):
         self.configuration = {"version": "v0.1.0", "starters": [self.configuration["starters"][0]]}

@@ -30,3 +30,11 @@ release.properties
 *.env.local
 output/
 tmp/
+
+starters/*/runs/
+starters/*/private/
+
+# Local starter builds and extracted bundles may contain private configuration and evidence.
+**/astraform-*-starter-v*/
+**/astraform-*-starter-v*.tar.gz
+**/astraform-*-starter-v*.tar.gz.sha256

@@ -1,0 +1,56 @@
+services:
+  retailer:
+    image: ${TOOLS_IMAGE:?Run init.py first}
+    entrypoint: [uvicorn, retailer:create_app, --app-dir, /starter, --factory, --host, 0.0.0.0, --port, "8099"]
+    command: []
+    user: &user "${LOCAL_UID}:${LOCAL_GID}"
+    read_only: true
+    environment:
+      RETAIL_AGENT_URL: http://${SHOP_NAME}:8099
+      RETAIL_AGENT_TOKEN: ${RETAIL_AGENT_TOKEN:-}
+      RETAIL_LLM_BASE_URL: ${RETAIL_LLM_BASE_URL:-}
+      RETAIL_LLM_MODEL: ${RETAIL_LLM_MODEL:-}
+      RETAIL_LLM_AUTH_TYPE: ${RETAIL_LLM_AUTH_TYPE:-}
+      RETAIL_LLM_API_KEY: ${RETAIL_LLM_API_KEY:-}
+      RETAIL_LLM_TIMEOUT_SECONDS: ${RETAIL_LLM_TIMEOUT_SECONDS:-}
+      RETAIL_LLM_MAX_OUTPUT_TOKENS: ${RETAIL_LLM_MAX_OUTPUT_TOKENS:-}
+      RETAIL_LLM_REASONING_EFFORT: ${RETAIL_LLM_REASONING_EFFORT:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${RETAIL_AGENT_DIR:?Run init.py first}/retailer.py:/starter/retailer.py:ro
+      - ./runs/${CASE}/order.json:/starter/order.json:ro
+    networks:
+      platform:
+        aliases: ["${SHOP_NAME}"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8099/health', timeout=2)"]
+      interval: 3s
+      retries: 10
+      timeout: 3s
+
+  customer:
+    profiles: [tools]
+    image: ${TOOLS_IMAGE:?Run init.py first}
+    entrypoint: [python, -u, /starter/run-customer.py]
+    command: [--help]
+    user: *user
+    read_only: true
+    healthcheck:
+      disable: true
+    environment:
+      ASTRAFORM_API_BASE: http://dashboard:8084
+      MODEL_BINDING: ${MODEL_BINDING:-}
+      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-}
+      SHOP_TARGET: ${SHOP_TARGET}
+    volumes:
+      - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/run-customer.py:/starter/run-customer.py:ro
+      - ${EVIDENCE_HELPER}:/starter/customer-run-evidence.py:ro
+      - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/scenario.json:/starter/scenario.json:ro
+      - ./runs/${CASE}:/runs
+    networks: [platform]
+
+networks:
+  platform:
+    external: true
+    name: ${ASTRAFORM_NETWORK}

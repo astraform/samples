@@ -50,7 +50,7 @@ separately installed platform to reach this provider before launching a domain
 scenario; see [deployment and ownership](../docs/PLATFORM_PACKAGING.md).
 
 Use the platform client in the same SDK to configure and launch customers.
-See the [Java customer example](../deploy/banking-starter/README.md#use-the-java-customer-sdk)
+See the [Java customer example](../starters/credit-card-payment-advice/README.md#use-the-java-customer-sdk)
 for a complete banking scenario.
 
 ## Population catalog

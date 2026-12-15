@@ -38,14 +38,14 @@ per-user authentication, high availability or a production certification.
 
 ## Choose a sample or use your existing agent
 
-- [Image-only Python banking starter](../deploy/banking-starter/README.md)
-  runs a separate bank database, an LLM banking partner and one customer scenario.
-- [Banking source guide](../banking-advice-agent/README.md): build the Java or
-  Python bank and use the shared Banking Advice partner and SDK launcher.
-- [Marketing source guide](../integration/marketing-ops-a2a/README.md#native-customer-simulation):
-  build the Marketing Ops domain and Creative Agency partner, then configure
-  and launch a marketing customer.
-- Your own existing A2A agent: configure its target URL and create customers
+Each scenario has matching folders under `starters/`, `agents/` and
+`providers/`. Copy all three for your scenario or work from the full checkout.
+
+- [Retail returns](../starters/retail-returns/README.md) checks a shop’s answer against the return window.
+- [Credit card payment advice](../starters/credit-card-payment-advice/README.md) connects a Java or Python bank.
+- [Monthly statement review](../starters/monthly-statement-review/README.md) adds scheduled statement events.
+- [Campaign launch readiness](../starters/campaign-launch-readiness/README.md) connects a campaign provider and a creative agency.
+- To use your own A2A agent, configure its target URL and create customers
   through the SDK. Add customer MCP tools or a native domain provider only when
   your scenario needs them.
 
@@ -185,8 +185,8 @@ keep the matching images, configuration and scripts together.
 | v0.1.0 | v0.2.0 | 0.4.2 (source only) | 0.3.2 | 1.2.0 |
 
 The v0.1.0 starter covers Python banking. From v0.2.0, choose from
-[Python issued, Java issued or Java monthly banking](../deploy/banking-starter/README.md#choose-a-banking-scenario)
-and [scheduled marketing](../deploy/marketing-starter/README.md). Install only
+[Python issued, Java issued or Java monthly banking](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)
+and [scheduled marketing](https://github.com/astraform/samples/blob/v0.2.4/deploy/marketing-starter/README.md). Install only
 the starters you need. Platform bundles are distributed separately.
 
 All Astraform-authored examples, configuration and documentation in this

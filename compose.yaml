@@ -4,7 +4,7 @@ services:
   java-spring-banking:
     build:
       context: .
-      dockerfile: java-spring-banking/Dockerfile
+      dockerfile: providers/credit-card-payment-advice/java-spring-banking/Dockerfile
     image: ${JAVA_SPRING_BANKING_IMAGE:-astraform/java-spring-banking:local}
     ports:
       - "${JAVA_SPRING_BANKING_HOST_PORT:-8094}:8094"
@@ -14,7 +14,7 @@ services:
   python-fastapi-banking:
     build:
       context: .
-      dockerfile: python-fastapi-banking/Dockerfile
+      dockerfile: providers/credit-card-payment-advice/python-fastapi-banking/Dockerfile
     image: ${PYTHON_FASTAPI_BANKING_IMAGE:-astraform/python-fastapi-banking:local}
     depends_on:
       python-banking-db:
@@ -45,7 +45,7 @@ services:
   marketing-ops-remote:
     build:
       context: .
-      dockerfile: marketing-ops-remote/Dockerfile
+      dockerfile: providers/campaign-launch-readiness/Dockerfile
     image: ${MARKETING_OPS_REMOTE_IMAGE:-astraform/marketing-ops-remote:local}
     ports:
       - "${MARKETING_OPS_REMOTE_HOST_PORT:-8090}:8090"
@@ -55,7 +55,7 @@ services:
   marketing-ops-creative-agency:
     build:
       context: .
-      dockerfile: marketing-ops-creative-agency/Dockerfile
+      dockerfile: agents/campaign-launch-readiness/Dockerfile
     image: ${MARKETING_OPS_CREATIVE_AGENCY_IMAGE:-astraform/marketing-ops-creative-agency:local}
     ports:
       - "${MARKETING_OPS_CREATIVE_AGENCY_BIND_ADDRESS:-127.0.0.1}:${MARKETING_OPS_CREATIVE_AGENCY_HOST_PORT:-8091}:8091"

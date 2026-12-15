@@ -19,6 +19,19 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 BANKING_PACKAGER = "scripts/package-banking-starter.py"
 MARKETING_PACKAGER = "scripts/package-marketing-starter.py"
+# The old paths are resolved inside the historical pinned checkout only.
+PAYMENT_PACKAGER = "starters/credit-card-payment-advice/package.py"
+MONTHLY_PACKAGER = "starters/monthly-statement-review/package.py"
+CAMPAIGN_PACKAGER = "starters/campaign-launch-readiness/package.py"
+RETAIL_PACKAGER = "starters/retail-returns/package.py"
+IMAGE_ROLES = {
+    BANKING_PACKAGER: {"banking", "advice", "postgres"},
+    MARKETING_PACKAGER: {"domain", "agency", "tools"},
+    RETAIL_PACKAGER: {"tools"},
+    PAYMENT_PACKAGER: {"banking", "advice", "postgres"},
+    MONTHLY_PACKAGER: {"banking", "advice", "postgres"},
+    CAMPAIGN_PACKAGER: {"domain", "agency", "tools"},
+}
 
 
 def require(condition, message):
@@ -68,7 +81,7 @@ def reviewed_starters(configuration):
         require(isinstance(starter.get("archiveSha256"), str) and SHA256.fullmatch(starter["archiveSha256"]),
                 f"{name}: archiveSha256 must be the reviewed SHA-256")
         packager = starter.get("packager")
-        require(isinstance(packager, str) and packager in {BANKING_PACKAGER, MARKETING_PACKAGER},
+        require(isinstance(packager, str) and packager in IMAGE_ROLES,
                 f"{name}: select a known starter packager")
         legacy = platform is None and packager == BANKING_PACKAGER and not ({"bank", "scenario"} & set(starter))
         if legacy:
@@ -76,31 +89,52 @@ def reviewed_starters(configuration):
                     "New releases require platformRelease and explicit starter selectors")
             # The immutable v0.1.0 public packager predates these CLI options.
             bank, scenario, arguments = "python", "issued", []
-        elif packager == BANKING_PACKAGER:
+        elif packager in {BANKING_PACKAGER, PAYMENT_PACKAGER, MONTHLY_PACKAGER}:
             require(platform is not None, f"{name}: new public starters require platformRelease")
             bank, scenario = starter.get("bank"), starter.get("scenario")
             require(isinstance(bank, str) and isinstance(scenario, str)
                     and (bank, scenario) in {("python", "issued"), ("java", "issued"), ("java", "monthly")},
                     f"{name}: select reviewed Python issued, Java issued or Java monthly banking")
+            if packager != BANKING_PACKAGER:
+                require(scenario == ("issued" if packager == PAYMENT_PACKAGER else "monthly"),
+                        f"{name}: choose the matching scenario packager")
             arguments = ["--bank", bank, "--scenario", scenario, "--platform-release", platform]
         else:
             require(platform is not None, f"{name}: new public starters require platformRelease")
-            require("bank" not in starter and starter.get("scenario") == "scheduled",
-                    f"{name}: public marketing must select the reviewed scheduled scenario without bank")
-            bank, scenario = None, "scheduled"
+            if packager == RETAIL_PACKAGER:
+                require(name == "retail-returns", "Use retail-returns for the shop")
+                require("bank" not in starter and starter.get("scenario") == "returns",
+                        f"{name}: public retail must select the reviewed returns scenario without bank")
+            else:
+                require("bank" not in starter and starter.get("scenario") == "scheduled",
+                        f"{name}: public marketing must select the reviewed scheduled scenario without bank")
+            bank, scenario = None, starter["scenario"]
             arguments = ["--scenario", scenario, "--platform-release", platform]
-        selection = (packager, bank, scenario)
+        selection = (bank, scenario)
         require(selection not in selections, "Starter selections must produce distinct archives")
         selections.add(selection)
         images = starter.get("images")
-        expected = {"banking", "advice", "postgres"} if packager == BANKING_PACKAGER else {"domain", "agency", "tools"}
+        expected = IMAGE_ROLES[packager]
         require(isinstance(images, dict) and set(images) == expected,
                 f"{name}: image lock must contain exactly {', '.join(sorted(expected))}")
         require(all(isinstance(image, str) and IMAGE.fullmatch(image) for image in images.values()),
                 f"{name}: all public images must be digest-pinned")
+        if packager not in {BANKING_PACKAGER, MARKETING_PACKAGER}:
+            repositories = {
+                PAYMENT_PACKAGER: {"banking": "java-spring-banking" if bank == "java" else "banking-starter-bank",
+                                   "advice": "banking-starter-advice"},
+                MONTHLY_PACKAGER: {"banking": "monthly-statement-review-bank", "advice": "monthly-statement-review-advice"},
+                CAMPAIGN_PACKAGER: {"domain": "marketing-ops-remote", "agency": "marketing-ops-creative-agency",
+                                    "tools": "campaign-launch-readiness-tools"},
+                RETAIL_PACKAGER: {"tools": "retail-returns-tools"},
+            }
+            for role, repository in repositories[packager].items():
+                require(images[role].startswith(f"ghcr.io/astraform/samples-{repository}@"),
+                        f"{name}: {role} must use the selected scenario's image")
         version = configuration["version"]
         archive = (f"astraform-banking-starter-{version}.tar.gz" if bank == "python"
                    else f"astraform-java-banking-{scenario}-starter-{version}.tar.gz" if bank == "java"
+                   else f"astraform-retail-returns-starter-{version}.tar.gz" if packager == RETAIL_PACKAGER
                    else f"astraform-marketing-scheduled-starter-{version}.tar.gz")
         reviewed.append((starter, arguments, archive))
     return reviewed

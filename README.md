@@ -1,62 +1,50 @@
 # Astraform Samples
 
-Build and adapt partner services that Astraform customer agents can exercise.
-Platform operations use the native Java and Python SDKs. Partner services
-expose A2A, MCP and domain APIs.
-
-**Try the banking example locally.** Download the Python banking starter and
-its matching checksum from [samples releases](https://github.com/astraform/samples/releases).
-Verify the archive and follow its bundled README alongside the separately
-distributed [Astraform platform](https://github.com/astraform/releases/releases).
-The supplied containers include the SDKs.
-
-**Building from source?** The v0.2.4 examples
-use **Java SDK 0.4.6**, **Python SDK 0.3.6** and **contracts 1.2.6**.
-See [SDK development](#sdk-development) for setup and the
-[v0.2.4 notes](docs/releases/v0.2.4.md) for the banking schema fix. If you
-downloaded an earlier version, use the guide and images from that archive.
-
-Clone the examples to build and adapt them:
-
-```sh
-git clone https://github.com/astraform/samples.git
-cd samples
-```
+**Can Avery return these unopened headphones?** Start with [retail returns](starters/retail-returns/README.md).
+Compare the shop’s advice on the last day of a 30-day return window and one day later.
+The shop reads a fictional order and cannot issue a refund.
 
 ## Choose your first simulation
 
-| Start here | What it runs |
-| --- | --- |
-| [Python banking starter](deploy/banking-starter/README.md) | An image-only deployment with a separate bank database, an LLM banking partner and one customer asking about an issued statement. Use the instructions included with your download. |
-| [Banking from sample source](banking-advice-agent/README.md) | Build either bank and configure the shared LLM partner. The default and monthly cases use the published customer SDK; strict issued-statement completion and the declared domain label use the published native SDK and require the supporting platform capabilities described in the guide. |
-| [Marketing from sample source](integration/marketing-ops-a2a/README.md#native-customer-simulation) | Build the Marketing Ops provider and LLM Creative Agency, then launch a customer seeking to understand a readiness finding and get practical advice. |
+Each row is a complete example. Use the starter to launch the customer, the
+agent to change the partner’s response, and the provider to adapt the records
+or services behind that response.
 
-The marketing example uses one conversation. The customer can clarify the
-agency's advice or propose a handoff for feedback as part of resolving the same
-goal. Scheduled and current-boundary configurations start before the readiness
-review or at its due boundary; the customer chooses its own messages and
-stopping decision.
-Agency feedback does not execute a handoff or clear a campaign for launch.
+| Business question | Starter | Agent | Provider |
+| --- | --- | --- | --- |
+| Can I return an unopened purchase? | [Retail returns](starters/retail-returns/README.md) | [Shop](agents/retail-returns/) | [Fictional order](providers/retail-returns/) |
+| What does my AU$100 budget cover on this credit card statement? | [Credit card payment advice](starters/credit-card-payment-advice/README.md) | [Payment adviser](agents/credit-card-payment-advice/) | [Java or Python bank](providers/credit-card-payment-advice/) |
+| What do I owe across three monthly statements? | [Monthly statement review](starters/monthly-statement-review/README.md) | [Statement adviser](agents/monthly-statement-review/) | [Java bank](providers/monthly-statement-review/) |
+| Why is the campaign blocked at its scheduled check? | [Campaign launch readiness](starters/campaign-launch-readiness/README.md) | [Creative agency](agents/campaign-launch-readiness/) | [Campaign operations](providers/campaign-launch-readiness/) |
 
-For the historical starter v0.1.0 and compatible non-strict source scenarios,
-the public baseline is [Astraform Platform v0.2.0](https://github.com/astraform/releases/releases/tag/v0.2.0).
-The current source scenarios and the v0.2.1 through v0.2.4 starters use platform
-**v0.4.0** as their compatibility baseline for explicit banking domain identity
-and marketing trusted request-fact binding. Use a supporting published platform
-release, including **v0.5.0**, and its actual extracted folder name when following
-setup commands. Obtain its archive/checksum from the public platform releases.
-Platform v0.3.0 supplies strict customer-FINISH behavior but does not supply
-these additional capabilities. Verify the selected server and image versions
-before launching.
-Follow the selected bundle's README to verify, extract and initialize it, select
-Gemini or Ollama for customer agents, and start the platform. The platform bundle
-and editable sample source are separate: the samples do not build or import
-Astraform runtime modules.
+## Run one example from source
 
-The public [deployment guide](https://astraform.ai/deploy/) explains the platform
-installation. The selected sample guide explains its own services and scenario.
-A healthy platform is only the starting point; launch a simulation to observe
-actual model calls, tool access and conversations.
+Install Docker with Compose v2 and Python 3.10 or later. Download and verify a
+fresh [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2)
+and configure your model. Follow the starter guide to connect the services
+before starting Platform. Use synthetic data. Model providers can charge for
+customer and partner requests and embeddings.
+
+Clone the repository, or copy just the three directories with the same name
+into an empty workspace. Preserve the `starters/`, `agents/` and `providers/`
+parent directories. From the workspace root, build the example you selected.
+
+```sh
+python3 starters/retail-returns/build.py --output ../retail-build
+cd ../retail-build/astraform-retail-returns-starter-v0.0.0-local
+```
+
+Follow the extracted `README.md` to connect to Platform and run the customer.
+Each build creates a directory, archive and matching SHA-256 checksum. Keep the
+local images on that Docker host. Use a fresh output directory for each build.
+
+For a different scenario, run the matching `build.py` instead. Credit card
+payment advice uses Java by default. Append `--bank python` for the Python
+bank. The monthly review uses a separate Java service with scheduled events.
+
+A prebuilt download includes its own instructions and image references. The
+[v0.2.4 downloads](https://github.com/astraform/samples/releases/tag/v0.2.4)
+cover banking and scheduled marketing. Retail returns is available from source.
 
 ## Configure the platform, customer and partner
 
@@ -65,13 +53,15 @@ actual model calls, tool access and conversations.
 | Astraform customer model and memory | The extracted platform bundle's `private/model.env` |
 | Partner A2A endpoint, customer MCP endpoint and optional domain provider | The bundle's `private/runtime.properties` |
 | Customer persona, goals, permitted tools, scenario facts and stop limits | The sample scenario JSON, submitted through the SDK |
-| Partner-agent model, prompt, credentials and history | The partner service's own configuration |
+| Retail shop model and credentials | Shared with the customer through Platform’s `private/model.env` |
+| Banking and marketing partner models and credentials | The partner service’s own configuration |
 | Bank accounts or campaign state | The partner service/database |
 
 Use `http://localhost:8084` as the SDK API base for the bundle's default port;
 choose the actual configured port if different. Generated clients add `/api/...`.
 The bundle's `local-customer` model binding works with either supplied model
-profile. Changing the platform customer model does not change the partner model.
+profile. The retail starter reads the same model settings for the shop.
+Banking and marketing configure their partners separately.
 
 Runtime connects to partner URLs from inside a container. For host-run services,
 the sample guides use `host.docker.internal`; Linux host services must listen on
@@ -95,15 +85,10 @@ completed execution does not by itself mean the customer achieved its goal.
 
 ## Sample services
 
-| Component | Role |
-| --- | --- |
-| [Java provider starter](starter-java-spring/README.md) | Minimal Java/Spring domain lifecycle and file-backed population catalog for a new provider |
-| [Java banking](java-spring-banking/README.md) | Java/Spring bank, customer-scoped MCP access and optional monthly statement work |
-| [Python banking](python-fastapi-banking/README.md) | Python/FastAPI bank using the same public contracts and shared banking scenarios |
-| [Banking Advice](banking-advice-agent/README.md) | LLM partner agent that answers using the selected bank's records over A2A |
-| [Marketing Ops](marketing-ops-remote/README.md) | Java/Spring campaign-state provider and scheduled domain work |
-| [Creative Agency](marketing-ops-creative-agency/README.md) | LLM marketing partner agent over A2A |
-| [Refund Policy](refund-policy-agent/README.md) | Small A2A refund example with explicit deterministic and Ollama modes |
+For a minimal provider template, see [Java Spring](starter-java-spring/README.md).
+For a standalone A2A agent with deterministic and Ollama modes, see
+[Refund Policy](refund-policy-agent/README.md). Both are separate from the four
+customer simulations.
 
 Banking partner records live separately from Astraform state and evidence.
 Customers receive only their configured tool grants and account context. An A2A
@@ -121,8 +106,8 @@ simulations and retrieving results. Use these dependencies for source builds.
 - [Astraform SDK for Python](https://pypi.org/project/astraform-sdk/0.3.6/) (`astraform-sdk==0.3.6`) with Python 3.12+.
 - Published [contracts 1.2.6](https://github.com/astraform/contracts/releases/tag/v1.2.6).
 
-Java source builds resolve their dependencies from Maven Central. The two Python
-modules use checked-in PyPI registry locks with `uv sync --locked`; no editable
+Java source builds resolve their dependencies from Maven Central. The Python
+projects use checked-in PyPI registry locks with `uv sync --locked`; no editable
 SDK installation or local wheel is required.
 Java provider tests use `ai.astraform:conformance-java:0.4.6`. Python conformance
 checks use `astraform-conformance==0.3.6`. Uninstall the old Python conformance
@@ -148,8 +133,9 @@ unsupported SDKs before writes; they never drop or manually insert fields.
 Strict completion and trusted bindings also require the supporting platform
 implementation. New source pins do not upgrade existing images or archives.
 
-The root `compose.yaml` builds sample services from this repository; it does not
-start Astraform. New installations use the Compose project `astraform-samples`;
+The optional root `compose.yaml` builds individual payment and campaign services
+from a complete checkout. Each standalone starter supplies its own Compose file.
+The root configuration uses the Compose project `astraform-samples`.
 Compose's standard `COMPOSE_PROJECT_NAME` environment setting overrides it.
 Select the services required by your chosen guide and supply their model settings
 before startup. Use the public platform bundle alongside it.
@@ -182,9 +168,9 @@ contains the source examples and lists the starter archives available for
 that version. Download the archive you want and verify it against the matching
 `.sha256` file before extracting it.
 
-Choose one of the [banking starters](deploy/banking-starter/README.md#choose-a-banking-scenario)
+For v0.2.4, choose one of the [banking starters](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)
 for Python issued, Java issued or Java monthly statements, or use the
-[scheduled marketing starter](deploy/marketing-starter/README.md). Each
+[scheduled marketing starter](https://github.com/astraform/samples/blob/v0.2.4/deploy/marketing-starter/README.md). Each
 archive contains a scenario, setup commands, image lock and compatibility
 manifest. Keep these together when installing or upgrading.
 
@@ -202,7 +188,7 @@ Python SDK **0.3.2** and contracts **1.2.0**.
 The generic [Java provider starter](starter-java-spring/README.md) is source-only
 in this checkout. Build or copy it from samples; it is no longer a Maven Central
 template artifact in the Java SDK release. It does not add a new image or starter
-archive to the four deployment starters.
+archive.
 
 Download the [Astraform platform](https://github.com/astraform/releases/releases)
 separately. Platform, sample and SDK versions are independent. Check the
@@ -214,10 +200,9 @@ for changes and upgrade instructions.
 
 ## Example data
 
-The [seeded banking personas](scenarios/demo/seeded-cohorts/README.md) are
-entirely invented/generated demo data, including their names, dates of birth and
-account scenarios. They were not copied from real customers. Keep real partner
-records and simulation exports out of this repository.
+The banking personas for [payment advice](providers/credit-card-payment-advice/scenarios/demo/seeded-cohorts/README.md)
+and [monthly review](providers/monthly-statement-review/scenarios/demo/seeded-cohorts/README.md)
+are fictional. Keep real partner records and simulation exports out of this repository.
 
 ## License
 
