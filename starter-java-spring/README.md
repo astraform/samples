@@ -2,9 +2,8 @@
 
 A minimal Spring Boot provider implementing `remote-domain.v1` through the
 [Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.6).
-Start here when
-building a new domain's lifecycle and population catalog. For complete banking
-or marketing simulations, use the other [sample services](../README.md#sample-services).
+Use this template to build a domain lifecycle and population catalog.
+To run a complete example instead, [choose a simulation](../README.md#choose-your-first-simulation).
 
 This provider is sample source, built independently of the SDK repository. It
 uses Java 21+, Maven 3.9+, Spring Boot 4.1.1 and these dependencies:

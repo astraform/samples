@@ -1,6 +1,7 @@
 # Sample refund-policy A2A agent
 
-A small external agent for exercising one complete Astraform evaluation. It uses
+For a first end-to-end simulation, [start with retail returns](../starters/retail-returns/README.md).
+This standalone example shows how to implement a refund policy agent. It uses
 the [official Python A2A SDK](https://github.com/a2aproject/a2a-python/tree/v1.1.4)
 at pinned version 1.1.4 and exposes A2A 1.0 JSON-RPC. Choose deterministic rules
 (default), a local Ollama model to assess supplied facts, or the
