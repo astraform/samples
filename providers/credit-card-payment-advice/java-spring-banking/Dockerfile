@@ -15,8 +15,6 @@ FROM eclipse-temurin:21-jre-alpine@sha256:3f08b13888f595cc49edabea7250ba69499ba2
 WORKDIR /app
 
 COPY --from=build /tmp/app.jar app.jar
-COPY providers/credit-card-payment-advice/scenarios/customer-outcome/banking-wind-tunnel/manifest.json ./scenarios/customer-outcome/banking-wind-tunnel/
-COPY providers/credit-card-payment-advice/scenarios/demo/seeded-cohorts/banking-demo-agents.json ./scenarios/demo/seeded-cohorts/
 
 EXPOSE 8094/tcp
 HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \

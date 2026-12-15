@@ -1,6 +1,10 @@
 package banking.simulator.remote.domain;
 
+import java.time.DateTimeException;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.springframework.util.MultiValueMap;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,30 +32,25 @@ public class BankingAccountController {
             @RequestBody Map<String, Object> request) {
         try {
             return accounts.seed(contextRef, subjectRef, request);
-        } catch (IllegalArgumentException | java.time.DateTimeException invalid) {
+        } catch (IllegalArgumentException | DateTimeException invalid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
         }
     }
 
     @GetMapping("/accounts")
     public Map<String, Object> read(@PathVariable String contextRef, @PathVariable String subjectRef,
-            @RequestParam(required = false) String contextId, @RequestParam(required = false) Long resourceVersion,
-            @RequestParam(required = false) Long logicalTimeEpochMs,
-            @RequestParam(required = false) String statementPeriod) {
+            @RequestParam MultiValueMap<String, String> parameters) {
         try {
-            Map<String, Object> guard = null;
-            if (contextId != null || resourceVersion != null || logicalTimeEpochMs != null) {
-                if (contextId == null || resourceVersion == null || logicalTimeEpochMs == null) {
-                    throw new IllegalArgumentException("All three read context fields are required together");
-                }
-                guard = Map.of("contextId", contextId, "resourceVersion", resourceVersion, "logicalTimeEpochMs", logicalTimeEpochMs);
+            if (!Set.of("statementPeriod").containsAll(parameters.keySet())
+                    || parameters.getOrDefault("statementPeriod", List.of()).size() > 1) {
+                throw new IllegalArgumentException("Only one optional statementPeriod is supported");
             }
-            return accounts.read(contextRef, subjectRef, guard, statementPeriod);
+            return accounts.read(contextRef, subjectRef, parameters.getFirst("statementPeriod"));
         } catch (IllegalArgumentException invalid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
         }
     }
-    // The SDK's global advice owns remote-domain errors, not this bank REST surface.
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Map<String, Object>> bankingError(ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode()).body(Map.of("error", error.getReason() == null ? "Banking request rejected" : error.getReason()));

@@ -66,17 +66,11 @@ public class BankingMcpConfiguration {
                     throw new IllegalArgumentException("get_customer_accounts accepts exactly {}; customer/account selectors are not allowed");
                 }
                 Object raw = request.meta() == null ? null : request.meta().get("astraform.customerContext");
-                if (!(raw instanceof Map<?, ?> context) || !context.keySet().containsAll(Set.of("contextRef", "subjectRef"))
-                        || !Set.of("contextRef", "subjectRef", "readContext").containsAll(context.keySet())) {
+                if (!(raw instanceof Map<?, ?> context) || !context.keySet().equals(Set.of("contextRef", "subjectRef"))) {
                     throw new IllegalArgumentException("A trusted astraform.customerContext binding is required");
                 }
-                Map<String, Object> guard = null;
-                if (context.containsKey("readContext")) {
-                    if (!(context.get("readContext") instanceof Map<?, ?>)) throw new IllegalArgumentException("Invalid readContext");
-                    guard = mapper.convertValue(context.get("readContext"), new TypeReference<>() {});
-                }
                 Map<String, Object> result = accounts.read(BankingAccountRepository.reference(context.get("contextRef")),
-                        BankingAccountRepository.reference(context.get("subjectRef")), guard);
+                        BankingAccountRepository.reference(context.get("subjectRef")));
                 return McpSchema.CallToolResult.builder().structuredContent(result)
                         .content(List.of(new McpSchema.TextContent(mapper.writeValueAsString(result)))).isError(false).build();
             } catch (IllegalArgumentException | ResponseStatusException invalid) {

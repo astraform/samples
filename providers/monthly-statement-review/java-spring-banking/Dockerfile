@@ -9,14 +9,12 @@ RUN --mount=type=cache,target=/root/.m2 \
 COPY providers/monthly-statement-review/java-spring-banking/src/main ./src/main
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -ntp package -DskipTests -Dcyclonedx.skip=true \
- && cp target/java-spring-banking.jar /tmp/app.jar
+ && cp target/monthly-statement-bank.jar /tmp/app.jar
 
 FROM eclipse-temurin:21-jre-alpine@sha256:3f08b13888f595cc49edabea7250ba69499ba25602b267da591720769400e08c
 WORKDIR /app
 
 COPY --from=build /tmp/app.jar app.jar
-COPY providers/monthly-statement-review/scenarios/customer-outcome/banking-wind-tunnel/manifest.json ./scenarios/customer-outcome/banking-wind-tunnel/
-COPY providers/monthly-statement-review/scenarios/demo/seeded-cohorts/banking-demo-agents.json ./scenarios/demo/seeded-cohorts/
 
 EXPOSE 8094/tcp
 HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \

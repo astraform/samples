@@ -132,6 +132,55 @@ class BankingAccountPersistenceTest {
     }
 
     @Test
+    void onlyIssuedCardBillsAppearInEvidenceAndEveryBillCanBeReadAndReplayedExactly() {
+        var mapper = JsonMapper.builder().build();
+        var bank = new BankingAccountRepository(mapper, "jdbc:h2:mem:monthly-precision", "sa", "", 2);
+        try {
+            long start = Instant.parse("2026-01-15T00:00:00Z").toEpochMilli();
+            long close = Instant.parse("2026-02-01T00:00:00Z").toEpochMilli();
+            var accounts = List.of(account("zero", "CC001", "0"), account("credit", "CC002", "123.45"),
+                    account("other", "TS001", "-500"), account("fraction", "CC003", "-0.0049"),
+                    account("cent", "CC004", "-0.01"), account("half", "CC005", "-0.125"),
+                    account("precise", "CC006", "-12345678901234567890123456.78"));
+            bank.seed("cards", "a", Map.of("logicalTimeEpochMs", start, "accounts", accounts, "statements", List.of()));
+            var service = new BankingRemoteDomainService(mapper, true, BankingRemoteDomainService.REFERENCE_PROFILE, bank);
+            var state = service.prepare(prepare(mapper, "cards", "a", "cards-a", start)).getNextState();
+            var request = window(mapper, state, close);
+            var result = service.executeDomainSystemWorkWindow(request);
+            var events = result.getResult().getEvidenceEvents();
+            assertThat(events).extracting(event -> event.get("accountId"))
+                    .containsExactlyInAnyOrder("cent", "half", "precise");
+            var record = bank.read("cards", "a", guard(result.getNextState()), "2026-01");
+            var statements = (List<Map<String, Object>>) record.get("statements");
+            assertThat(statements).hasSameSizeAs(events);
+            for (var event : events) {
+                assertThat(statements).filteredOn(bill -> bill.get("billId").equals(event.get("billId")))
+                        .singleElement().satisfies(bill -> assertThat(event).containsAllEntriesOf(bill));
+            }
+            assertThat(statements).filteredOn(bill -> "cent".equals(bill.get("accountId")))
+                    .singleElement().satisfies(bill -> assertThat(bill)
+                            .containsEntry("closingAmount", "-0.01").containsEntry("minimumAmountDue", "0"));
+            assertThat(statements).filteredOn(bill -> "half".equals(bill.get("accountId")))
+                    .singleElement().satisfies(bill -> assertThat(bill)
+                            .containsEntry("closingAmount", "-0.13").containsEntry("minimumAmountDue", "0.01"));
+            assertThat(statements).filteredOn(bill -> "precise".equals(bill.get("accountId")))
+                    .singleElement().satisfies(bill -> assertThat(bill)
+                            .containsEntry("closingAmount", "-12345678901234567890123456.78")
+                            .containsEntry("minimumAmountDue", "493827156049382715604938.27"));
+            assertThat(result.getResult().getDomainSystemWork().getDecisionTriggers())
+                    .extracting(trigger -> trigger.getPayload().get("accountId")).containsExactlyInAnyOrder("half", "precise");
+            assertThat(mapper.writeValueAsString(service.executeDomainSystemWorkWindow(request)))
+                    .isEqualTo(mapper.writeValueAsString(result));
+        } finally {
+            bank.close();
+        }
+    }
+
+    private static Map<String, Object> account(String id, String productCode, String balance) {
+        return Map.of("accountId", id, "name", id, "productCode", productCode, "balance", balance, "currency", "AUD");
+    }
+
+    @Test
     void statementPeriodHttpContractRejectsMalformedValuesAndPreservesDefaultReads() throws Exception {
         var bank = new BankingAccountRepository(JsonMapper.builder().build(),
                 "jdbc:h2:file:" + directory.resolve("http-periods"), "sa", "", 2);
@@ -239,7 +288,7 @@ class BankingAccountPersistenceTest {
                 "logicalTimeEpochMs", metadata.get("processedThroughEpochMs"));
     }
 
-    private static Map<String, Object> envelope(String operation) {
+    static Map<String, Object> envelope(String operation) {
         var request = new LinkedHashMap<String, Object>();
         String id = UUID.randomUUID().toString();
         request.put("protocolVersion", "remote-domain.v1"); request.put("requestId", id); request.put("idempotencyKey", id);

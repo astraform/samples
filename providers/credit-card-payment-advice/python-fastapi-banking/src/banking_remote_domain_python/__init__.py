@@ -1,1 +1,1 @@
-"""Python banking reference implementation for remote-domain.v1."""
+"""Bank-owned credit card records for payment advice."""

@@ -12,10 +12,10 @@
     </parent>
 
     <groupId>ai.astraform.samples</groupId>
-    <artifactId>java-spring-banking</artifactId>
+    <artifactId>monthly-statement-bank</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <name>java-spring-banking</name>
-    <description>Standalone Java/Spring banking reference provider for remote-domain.v1</description>
+    <name>Monthly statement bank</name>
+    <description>Bank-owned account data and monthly credit card statement events for Astraform</description>
 
     <properties>
         <java.version>21</java.version>
@@ -87,7 +87,7 @@
     </dependencies>
 
     <build>
-        <finalName>java-spring-banking</finalName>
+        <finalName>${project.artifactId}</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

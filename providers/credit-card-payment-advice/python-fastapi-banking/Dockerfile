@@ -42,38 +42,12 @@ FROM python:3.12.11-slim@sha256:47ae396f09c1303b8653019811a8498470603d7ffefc29cb
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV ASTRAFORM_PROVIDER_ARTIFACT_DIGEST_FILE=/opt/astraform/provider-artifact-digest
 
 WORKDIR /app
 
 RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
     python -m pip install --no-cache-dir --no-index --find-links=/wheels \
-        /wheels/banking_remote_domain_python-*.whl && \
-    mkdir -p /opt/astraform && \
-    python - <<'PY'
-import hashlib
-import subprocess
-import sys
-from pathlib import Path
-
-digest = hashlib.sha256()
-for wheel in sorted(Path("/wheels").glob("*.whl")):
-    digest.update(wheel.name.encode("utf-8"))
-    digest.update(b"\0")
-    digest.update(wheel.read_bytes())
-    digest.update(b"\0")
-resolved = subprocess.run(
-    [sys.executable, "-m", "pip", "freeze", "--all"],
-    check=True,
-    stdout=subprocess.PIPE,
-    text=True,
-).stdout
-digest.update(resolved.encode("utf-8"))
-Path("/opt/astraform/provider-artifact-digest").write_text(
-    f"build-sha256:{digest.hexdigest()}\n",
-    encoding="utf-8",
-)
-PY
+        /wheels/banking_remote_domain_python-*.whl
 
 COPY providers/credit-card-payment-advice/python-fastapi-banking/LICENSE providers/credit-card-payment-advice/python-fastapi-banking/NOTICE /usr/share/licenses/astraform-python-banking/
 

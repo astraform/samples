@@ -1,21 +1,14 @@
-"""Partner-owned banking records and atomic native-operation receipts.
-
-Only references to these records cross the Astraform boundary. Native callbacks
-run bounded local banking calculations while holding one customer's row lock.
-"""
+"""Immutable issued statements and customer-scoped account reads in PostgreSQL."""
 
 from __future__ import annotations
 
 import calendar
-import hashlib
 import json
 import re
-import time
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any, Callable, Iterator
+from typing import Any, Iterator
 
 import psycopg
 from psycopg.rows import dict_row
@@ -29,28 +22,8 @@ class BankingAccountError(RuntimeError):
         self.detail = detail
 
 
-@dataclass(frozen=True)
-class BankingResource:
-    context_ref: str
-    subject_ref: str
-    version: int
-    logical_time: int
-    state: dict[str, Any]
-    metadata: dict[str, Any]
-    configuration: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class BankingTransition:
-    response: dict[str, Any]
-    state: dict[str, Any]
-    metadata: dict[str, Any]
-    configuration: dict[str, Any]
-
-
 _ACCOUNT_FIELDS = {"accountId", "name", "productCode", "balance", "currency", "limit", "currentMinPayment"}
 _STATEMENT_FIELDS = {"billId", "accountId", "closingAmount", "minimumAmountDue", "currency", "statementStartDate", "statementEndDate", "dueDate"}
-_AMOUNT_FIELDS = {"balance", "limit", "currentMinPayment", "closingAmount", "minimumAmountDue"}
 _MAX_TIME = 253402300799998
 
 
@@ -83,13 +56,6 @@ def _amount(value: Any, nonnegative: bool = False) -> str:
     number = Decimal(value)
     if len(number.as_tuple().digits) > 28 or number.as_tuple().exponent < -10 or (nonnegative and number < 0):
         raise ValueError("Amount outside supported precision or range")
-    return _decimal_string(number)
-
-
-def _decimal_string(value: Any) -> str:
-    number = Decimal(str(value))
-    if not number.is_finite():
-        raise ValueError("Banking amounts must be finite")
     if number == 0:
         return "0"
     text = format(number, "f")
@@ -159,16 +125,6 @@ def _validate_seed(request: dict[str, Any]) -> dict[str, Any]:
     return {"logicalTimeEpochMs": logical_time, "accounts": normalized_accounts, "statements": normalized_statements}
 
 
-def _json(value: Any) -> str:
-    from banking_remote_domain_python.service import encode_state
-
-    return json.dumps(encode_state(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-
-
-def _statement_view(statement: dict[str, Any]) -> dict[str, Any]:
-    return {key: _decimal_string(statement[key]) if key in _AMOUNT_FIELDS else statement[key] for key in sorted(_STATEMENT_FIELDS)}
-
-
 class BankingAccountRepository:
     def __init__(self, dsn: str, max_pool_size: int = 8):
         if not isinstance(max_pool_size, int) or isinstance(max_pool_size, bool) or not 1 <= max_pool_size <= 64:
@@ -200,43 +156,34 @@ class BankingAccountRepository:
             with self.pool.connection() as connection:
                 yield connection
         except psycopg.IntegrityError as error:
-            raise BankingAccountError(409, "Banking customer, account, statement or operation identity is already populated") from error
+            raise BankingAccountError(409, "Banking customer, account or statement identity is already populated") from error
         except (psycopg.OperationalError, PoolTimeout, TooManyRequests) as error:
             raise BankingAccountError(503, "Banking database is unavailable") from error
 
     @staticmethod
     def _initialize(connection: psycopg.Connection) -> None:
         connection.execute("""
-            CREATE TABLE IF NOT EXISTS banking_customer (
+            CREATE TABLE IF NOT EXISTS payment_customer (
                 context_ref VARCHAR(128) NOT NULL, subject_ref VARCHAR(128) NOT NULL,
                 version BIGINT NOT NULL, logical_time_epoch_ms BIGINT NOT NULL,
                 seed_request TEXT NOT NULL, PRIMARY KEY (context_ref,subject_ref));
-            CREATE TABLE IF NOT EXISTS banking_account (
+            CREATE TABLE IF NOT EXISTS payment_account (
                 context_ref VARCHAR(128) NOT NULL, subject_ref VARCHAR(128) NOT NULL,
                 account_id VARCHAR(128) NOT NULL, account_data TEXT NOT NULL,
                 PRIMARY KEY (context_ref,account_id), UNIQUE(context_ref,subject_ref,account_id),
-                FOREIGN KEY (context_ref,subject_ref) REFERENCES banking_customer(context_ref,subject_ref));
-            CREATE TABLE IF NOT EXISTS banking_statement (
+                FOREIGN KEY (context_ref,subject_ref) REFERENCES payment_customer(context_ref,subject_ref));
+            CREATE TABLE IF NOT EXISTS payment_statement (
                 context_ref VARCHAR(128) NOT NULL, subject_ref VARCHAR(128) NOT NULL,
                 bill_id VARCHAR(128) NOT NULL, account_id VARCHAR(128) NOT NULL,
                 statement_data TEXT NOT NULL, statement_start_date VARCHAR(10) NOT NULL,
                 statement_end_date VARCHAR(10) NOT NULL, PRIMARY KEY(context_ref,bill_id),
-                FOREIGN KEY (context_ref,subject_ref,account_id) REFERENCES banking_account(context_ref,subject_ref,account_id));
-            CREATE TABLE IF NOT EXISTS banking_native_context (
-                context_id VARCHAR(256) PRIMARY KEY, context_ref VARCHAR(128) NOT NULL,
-                subject_ref VARCHAR(128) NOT NULL, metadata_json TEXT NOT NULL,
-                configuration_json TEXT NOT NULL, UNIQUE(context_ref,subject_ref),
-                FOREIGN KEY (context_ref,subject_ref) REFERENCES banking_customer(context_ref,subject_ref));
-            CREATE TABLE IF NOT EXISTS banking_native_operation (
-                operation_key VARCHAR(512) PRIMARY KEY, request_digest VARCHAR(71) NOT NULL,
-                response_json TEXT NOT NULL, context_id VARCHAR(256) NOT NULL,
-                FOREIGN KEY (context_id) REFERENCES banking_native_context(context_id));
-            CREATE UNIQUE INDEX IF NOT EXISTS banking_statement_period_idx
-                ON banking_statement(context_ref,account_id,statement_start_date,statement_end_date);
-            CREATE INDEX IF NOT EXISTS banking_account_customer_idx
-                ON banking_account(context_ref,subject_ref);
-            CREATE INDEX IF NOT EXISTS banking_statement_customer_period_idx
-                ON banking_statement(context_ref,subject_ref,statement_end_date DESC,bill_id DESC);
+                FOREIGN KEY (context_ref,subject_ref,account_id) REFERENCES payment_account(context_ref,subject_ref,account_id));
+            CREATE UNIQUE INDEX IF NOT EXISTS payment_statement_period_idx
+                ON payment_statement(context_ref,account_id,statement_start_date,statement_end_date);
+            CREATE INDEX IF NOT EXISTS payment_account_customer_idx
+                ON payment_account(context_ref,subject_ref);
+            CREATE INDEX IF NOT EXISTS payment_statement_customer_period_idx
+                ON payment_statement(context_ref,subject_ref,statement_end_date DESC,bill_id DESC);
         """)
 
     def seed(self, context_ref: str, subject_ref: str, request: dict[str, Any]) -> dict[str, Any]:
@@ -246,13 +193,13 @@ class BankingAccountRepository:
         with self._connection() as connection:
             # A concurrent identical seed waits for the original transaction, then reads its result.
             inserted = connection.execute(
-                "INSERT INTO banking_customer(context_ref,subject_ref,version,logical_time_epoch_ms,seed_request) "
+                "INSERT INTO payment_customer(context_ref,subject_ref,version,logical_time_epoch_ms,seed_request) "
                 "VALUES(%s,%s,1,%s,%s) ON CONFLICT(context_ref,subject_ref) DO NOTHING RETURNING version",
-                (context_ref, subject_ref, normalized["logicalTimeEpochMs"], _json(normalized)),
+                (context_ref, subject_ref, normalized["logicalTimeEpochMs"], json.dumps(normalized)),
             ).fetchone()
             if not inserted:
                 existing = connection.execute(
-                    "SELECT seed_request FROM banking_customer WHERE context_ref=%s AND subject_ref=%s FOR UPDATE",
+                    "SELECT seed_request FROM payment_customer WHERE context_ref=%s AND subject_ref=%s",
                     (context_ref, subject_ref),
                 ).fetchone()
                 if json.loads(existing["seed_request"]) != normalized:
@@ -260,15 +207,19 @@ class BankingAccountRepository:
             else:
                 for account in normalized["accounts"]:
                     connection.execute(
-                        "INSERT INTO banking_account(context_ref,subject_ref,account_id,account_data) VALUES(%s,%s,%s,%s)",
-                        (context_ref, subject_ref, account["accountId"], _json(account)),
+                        "INSERT INTO payment_account(context_ref,subject_ref,account_id,account_data) VALUES(%s,%s,%s,%s)",
+                        (context_ref, subject_ref, account["accountId"], json.dumps(account)),
                     )
                 for statement in normalized["statements"]:
-                    self._insert_statement(connection, context_ref, subject_ref, statement)
-            return self._view(self._locked_resource(connection, context_ref, subject_ref, statement_limit=12))
+                    connection.execute(
+                        "INSERT INTO payment_statement(context_ref,subject_ref,bill_id,account_id,statement_data,"
+                        "statement_start_date,statement_end_date) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+                        (context_ref, subject_ref, statement["billId"], statement["accountId"],
+                         json.dumps(statement), statement["statementStartDate"], statement["statementEndDate"]),
+                    )
+            return self._view(connection, context_ref, subject_ref)
 
-    def read(self, context_ref: str, subject_ref: str, guard: dict[str, Any] | None = None,
-             statement_period: str | None = None) -> dict[str, Any]:
+    def read(self, context_ref: str, subject_ref: str, statement_period: str | None = None) -> dict[str, Any]:
         reference(context_ref)
         reference(subject_ref)
         if statement_period is not None and (
@@ -277,112 +228,22 @@ class BankingAccountRepository:
         ):
             raise ValueError("statementPeriod must be YYYY-MM with a year from 0001 to 9999")
         with self._connection() as connection:
-            resource = self._locked_resource(connection, context_ref, subject_ref, statement_period, 12)
-            if resource.metadata or guard is not None:
-                fields = {"contextId", "resourceVersion", "logicalTimeEpochMs"}
-                _fields(guard, fields, fields)
-                if (guard["contextId"] != resource.metadata.get("contextId")
-                        or exact_integer(guard["resourceVersion"]) != resource.version
-                        or exact_integer(guard["logicalTimeEpochMs"]) != resource.logical_time):
-                    raise BankingAccountError(409, "Banking read context/version/logical time does not match the authoritative resource")
-            if statement_period is not None and len(resource.state["creditCardBills"]) > 100:
-                raise BankingAccountError(422, "Requested statementPeriod has more than 100 statements; no partial result was returned")
-            result = self._view(resource)
-            if statement_period is not None:
-                result["statementPeriod"] = statement_period
-            return result
-
-    def transact(self, context_ref: str, subject_ref: str, operation_key: str, request: Any,
-                 deadline: int, callback: Callable[[BankingResource], BankingTransition]) -> dict[str, Any]:
-        reference(context_ref)
-        reference(subject_ref)
-        if not isinstance(operation_key, str) or not operation_key.strip() or len(operation_key) > 512:
-            raise ValueError("A bounded idempotency key is required")
-        digest = "sha256:" + hashlib.sha256(_json(request).encode("utf-8")).hexdigest()
-        with self._connection() as connection:
-            resource = self._locked_resource(connection, context_ref, subject_ref)
-            receipt = connection.execute(
-                "SELECT o.request_digest,o.response_json,c.context_ref,c.subject_ref FROM banking_native_operation o "
-                "JOIN banking_native_context c ON c.context_id=o.context_id WHERE o.operation_key=%s",
-                (operation_key,),
-            ).fetchone()
-            if receipt:
-                if (receipt["request_digest"] != digest or receipt["context_ref"] != context_ref
-                        or receipt["subject_ref"] != subject_ref):
-                    raise BankingAccountError(409, "Idempotency key was already used with a different request or customer")
-                return json.loads(receipt["response_json"])
-            if exact_integer(deadline) <= time.time_ns() // 1_000_000:
-                raise BankingAccountError(409, "New banking work is past its accepted deadline")
-            expected_accounts = {account["accountId"] for account in resource.state["accounts"]}
-            original_configuration = _json(resource.configuration)
-            transition = callback(resource)
-            metadata = transition.metadata
-            context_id = metadata.get("contextId")
-            if not isinstance(context_id, str) or not context_id.strip() or len(context_id) > 256:
-                raise ValueError("A bounded native contextId is required")
-            version = exact_integer(metadata.get("resourceVersion"))
-            processed_through = exact_integer(metadata.get("processedThroughEpochMs"))
-            if version < resource.version or not resource.logical_time <= processed_through <= _MAX_TIME:
-                raise BankingAccountError(409, "Banking resource version and logical time cannot move backwards")
-            if not resource.metadata:
-                connection.execute(
-                    "INSERT INTO banking_native_context(context_id,context_ref,subject_ref,metadata_json,configuration_json) VALUES(%s,%s,%s,%s,%s)",
-                    (context_id, context_ref, subject_ref, _json(metadata), _json(transition.configuration)),
-                )
-            else:
-                if context_id != resource.metadata["contextId"]:
-                    raise BankingAccountError(409, "Banking customer already has a simulation authority")
-                if _json(transition.configuration) != original_configuration:
-                    raise BankingAccountError(409, "Banking simulation configuration is immutable")
-                connection.execute("UPDATE banking_native_context SET metadata_json=%s WHERE context_id=%s", (_json(metadata), context_id))
-            accounts = _records(transition.state.get("accounts"))
-            if len(accounts) != len(expected_accounts) or {account.get("accountId") for account in accounts} != expected_accounts:
-                raise BankingAccountError(409, "Native work cannot reassign customer accounts")
-            for account in accounts:
-                connection.execute(
-                    "UPDATE banking_account SET account_data=%s WHERE context_ref=%s AND subject_ref=%s AND account_id=%s",
-                    (_json(account), context_ref, subject_ref, account["accountId"]),
-                )
-            for event in transition.state.get("lastEvidenceEvents", []):
-                if event.get("eventType") == "remote_domain_credit_card_statement_closed" and Decimal(str(event["closingAmount"])) < Decimal("-0.01"):
-                    self._insert_statement(connection, context_ref, subject_ref, _statement_view(event))
-            connection.execute(
-                "UPDATE banking_customer SET version=%s,logical_time_epoch_ms=%s WHERE context_ref=%s AND subject_ref=%s",
-                (version, processed_through, context_ref, subject_ref),
-            )
-            connection.execute(
-                "INSERT INTO banking_native_operation(operation_key,request_digest,response_json,context_id) VALUES(%s,%s,%s,%s)",
-                (operation_key, digest, _json(transition.response), context_id),
-            )
-            return transition.response
+            return self._view(connection, context_ref, subject_ref, statement_period)
 
     @staticmethod
-    def _insert_statement(connection: psycopg.Connection, context_ref: str, subject_ref: str, statement: dict[str, Any]) -> None:
-        connection.execute(
-            "INSERT INTO banking_statement(context_ref,subject_ref,bill_id,account_id,statement_data,statement_start_date,statement_end_date) "
-            "VALUES(%s,%s,%s,%s,%s,%s,%s)",
-            (context_ref, subject_ref, statement["billId"], statement["accountId"], _json(statement), statement["statementStartDate"], statement["statementEndDate"]),
-        )
-
-    @staticmethod
-    def _locked_resource(connection: psycopg.Connection, context_ref: str, subject_ref: str,
-                         statement_period: str | None = None, statement_limit: int = 100) -> BankingResource:
-        from banking_remote_domain_python.service import decode_state
-
+    def _view(connection: psycopg.Connection, context_ref: str, subject_ref: str,
+              statement_period: str | None = None) -> dict[str, Any]:
         customer = connection.execute(
-            "SELECT version,logical_time_epoch_ms FROM banking_customer WHERE context_ref=%s AND subject_ref=%s FOR UPDATE",
+            "SELECT version,logical_time_epoch_ms FROM payment_customer WHERE context_ref=%s AND subject_ref=%s",
             (context_ref, subject_ref),
         ).fetchone()
         if not customer:
             raise BankingAccountError(404, "Banking customer context not found")
         accounts = [json.loads(row["account_data"]) for row in connection.execute(
-            "SELECT account_data FROM banking_account WHERE context_ref=%s AND subject_ref=%s ORDER BY account_id", (context_ref, subject_ref)
+            "SELECT account_data FROM payment_account WHERE context_ref=%s AND subject_ref=%s ORDER BY account_id", (context_ref, subject_ref)
         )]
-        for account in accounts:
-            identity = f"{context_ref}:{subject_ref}:{account['accountId']}".encode("utf-8")
-            # Decision evidence uses interoperable exact JSON integers.
-            account["id"] = int.from_bytes(hashlib.sha256(identity).digest()[:8], "big") >> 11
-        query = "SELECT statement_data FROM banking_statement WHERE context_ref=%s AND subject_ref=%s"
+        statement_limit = 12
+        query = "SELECT statement_data FROM payment_statement WHERE context_ref=%s AND subject_ref=%s"
         parameters: list[Any] = [context_ref, subject_ref]
         if statement_period is not None:
             year, month = (int(part) for part in statement_period.split("-"))
@@ -393,32 +254,19 @@ class BankingAccountRepository:
         parameters.append(statement_limit)
         statements = [json.loads(row["statement_data"]) for row in connection.execute(query, parameters)]
         statements.reverse()
-        native = connection.execute(
-            "SELECT metadata_json,configuration_json FROM banking_native_context WHERE context_ref=%s AND subject_ref=%s", (context_ref, subject_ref)
-        ).fetchone()
-        state = decode_state({"accounts": accounts, "creditCardBills": statements})
-        for stored, decoded in zip(accounts, state["accounts"]):
-            if "limit" not in stored:
-                decoded.pop("limit", None)
-        return BankingResource(
-            context_ref, subject_ref, customer["version"], customer["logical_time_epoch_ms"],
-            state,
-            json.loads(native["metadata_json"]) if native else {},
-            json.loads(native["configuration_json"]) if native else {},
-        )
-
-    @staticmethod
-    def _view(resource: BankingResource) -> dict[str, Any]:
-        return {
-            "contextRef": resource.context_ref,
-            "subjectRef": resource.subject_ref,
-            "version": resource.version,
-            "logicalTimeEpochMs": resource.logical_time,
-            "accounts": [{key: _decimal_string(value) if key in _AMOUNT_FIELDS else value
-                          for key, value in account.items() if key in _ACCOUNT_FIELDS}
-                         for account in resource.state["accounts"]],
-            "statements": [_statement_view(statement) for statement in resource.state["creditCardBills"]],
+        if len(statements) > 100:
+            raise BankingAccountError(422, "Requested month has more than 100 statements")
+        result = {
+            "contextRef": context_ref,
+            "subjectRef": subject_ref,
+            "version": customer["version"],
+            "logicalTimeEpochMs": customer["logical_time_epoch_ms"],
+            "accounts": accounts,
+            "statements": statements,
         }
+        if statement_period is not None:
+            result["statementPeriod"] = statement_period
+        return result
 
     def close(self) -> None:
         self.pool.close()

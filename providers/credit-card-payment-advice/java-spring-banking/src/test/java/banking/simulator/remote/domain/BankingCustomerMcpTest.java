@@ -21,14 +21,11 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "banking.backend.enabled=true", "banking.backend.jdbc-url=jdbc:h2:mem:banking-mcp;DB_CLOSE_DELAY=-1",
-        "banking.backend.username=sa", "banking.backend.password=",
-        "astraform.native-simulation.enabled=true", "astraform.native-simulation.profile=remote-domain.native-reference-state.v1"
+        "banking.backend.username=sa", "banking.backend.password="
 })
 class BankingCustomerMcpTest {
     @LocalServerPort int port;
     @Autowired ObjectMapper mapper;
-    @Autowired BankingAccountRepository bank;
-    @Autowired BankingRemoteDomainService service;
 
     @Test
     void officialMcpTransportScopesEachCallWhilePartnerCanReadBothCustomers() throws Exception {
@@ -46,7 +43,7 @@ class BankingCustomerMcpTest {
         try (var client = McpClient.sync(HttpClientStreamableHttpTransport.builder(origin).endpoint("/mcp").build())
                 .requestTimeout(Duration.ofSeconds(10)).build()) {
             client.initialize();
-            assertThat(client.listTools().tools()).extracting(McpSchema.Tool::name).contains("get_customer_accounts");
+            assertThat(client.listTools().tools()).extracting(McpSchema.Tool::name).containsExactly("get_customer_accounts");
             for (String subject : List.of("customer-a", "customer-b", "customer-a")) {
                 var result = client.callTool(request(Map.of(), subject));
                 assertThat(result.isError()).isFalse();
@@ -58,41 +55,12 @@ class BankingCustomerMcpTest {
                 assertThat(accounts).hasSize(1);
                 assertThat(((Map<?, ?>) accounts.getFirst()).get("accountId")).isEqualTo(subject + "-account");
             }
+            var guarded = Map.of("contextRef", "bank-trial", "subjectRef", "customer-a", "readContext", Map.of());
+            assertThat(client.callTool(new McpSchema.CallToolRequest("get_customer_accounts", Map.of(),
+                    Map.of("astraform.customerContext", guarded))).isError()).isTrue();
             assertThat(client.callTool(request(Map.of("subjectRef", "customer-b"), "customer-a")).isError()).isTrue();
             assertThat(client.callTool(request(Map.of("accountId", "customer-b-account"), "customer-a")).isError()).isTrue();
             assertThat(client.callTool(new McpSchema.CallToolRequest("get_customer_accounts", Map.of(), Map.of())).isError()).isTrue();
-        }
-    }
-
-    @Test
-    void ownedMcpAndPartnerReadsUseExactCommittedVersionAndTime() throws Exception {
-        long start = java.time.Instant.parse("2026-01-15T00:00:00Z").toEpochMilli();
-        var seed = new java.util.LinkedHashMap<>(BankingAccountPersistenceTest.seed("guarded-account", "3000"));
-        seed.put("logicalTimeEpochMs", start); seed.put("statements", List.of());
-        bank.seed("guarded", "customer", seed);
-        var prepared = service.prepare(BankingAccountPersistenceTest.prepare(mapper, "guarded", "customer", "guarded-native", start));
-        var response = service.executeDomainSystemWorkWindow(BankingAccountPersistenceTest.window(mapper, prepared.getNextState(),
-                java.time.Instant.parse("2026-02-01T00:00:00Z").toEpochMilli()));
-        var guard = BankingAccountPersistenceTest.guard(response.getNextState());
-        String origin = "http://127.0.0.1:" + port;
-        try (var client = McpClient.sync(HttpClientStreamableHttpTransport.builder(origin).endpoint("/mcp").build())
-                .requestTimeout(Duration.ofSeconds(10)).build()) {
-            client.initialize();
-            var context = new java.util.LinkedHashMap<String, Object>(Map.of("contextRef", "guarded", "subjectRef", "customer", "readContext", guard));
-            var result = client.callTool(new McpSchema.CallToolRequest("get_customer_accounts", Map.of(), Map.of("astraform.customerContext", context)));
-            assertThat(result.isError()).isFalse();
-            var partner = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(origin +
-                    "/api/banking/v1/contexts/guarded/customers/customer/accounts?contextId=guarded-native&resourceVersion=2&logicalTimeEpochMs=1769904000000"))
-                    .GET().build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(partner.statusCode()).isEqualTo(200);
-            assertThat(result.structuredContent()).isEqualTo(mapper.readValue(partner.body(), new TypeReference<Map<String, Object>>() {}));
-            context.put("readContext", BankingAccountPersistenceTest.guard(prepared.getNextState()));
-            assertThat(client.callTool(new McpSchema.CallToolRequest("get_customer_accounts", Map.of(), Map.of("astraform.customerContext", context))).isError()).isTrue();
-            context.remove("readContext");
-            var missing = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(origin +
-                    "/api/banking/v1/contexts/guarded/customers/customer/accounts")).GET().build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(missing.statusCode()).isEqualTo(400);
-            assertThat(client.callTool(new McpSchema.CallToolRequest("get_customer_accounts", Map.of(), Map.of("astraform.customerContext", context))).isError()).isTrue();
         }
     }
 

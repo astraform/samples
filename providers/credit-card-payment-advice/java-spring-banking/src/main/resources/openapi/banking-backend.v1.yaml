@@ -6,7 +6,7 @@ info:
     Partner setup/read API on the private trusted network. Customers are assigned
     the MCP get_customer_accounts tool, not these broad backend routes. Banking
     records are populated before Astraform customer creation. Authentication is
-    deferred; network access and the trusted caller binding are required.
+    absent. Restrict access to trusted services.
 paths:
   /api/banking/v1/contexts/{contextRef}/customers/{subjectRef}:
     parameters:
@@ -41,11 +41,8 @@ paths:
         in chronological order. Optional statementPeriod selects the closing month from
         complete database history before the result bound is applied and is echoed in the
         response. A requested month without an issued statement returns 200 with an empty
-        statements array; no other month is substituted and no future statement is generated.
+        statements array. The bank returns issued statements only.
         More than 100 matching statements returns 422 rather than a partial month.
-        After native attachment all
-        three read guard fields are required and must match its owner, version and logical
-        time. Unowned prepopulated customers remain readable without a guard.
       parameters:
         - name: statementPeriod
           in: query
@@ -56,24 +53,13 @@ paths:
             pattern: '^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$'
             minLength: 7
             maxLength: 7
-        - name: contextId
-          in: query
-          schema: {type: string, minLength: 1, maxLength: 256}
-        - name: resourceVersion
-          in: query
-          schema: {type: integer, minimum: 1, maximum: 9007199254740991}
-        - name: logicalTimeEpochMs
-          in: query
-          schema: {type: integer, minimum: 0, maximum: 253402300799998}
       responses:
         '200':
           $ref: '#/components/responses/CustomerAccounts'
         '400':
-          description: Invalid reference, incomplete read guard or malformed statementPeriod
+          description: Invalid reference, unsupported parameter or malformed statementPeriod
         '404':
           description: No populated customer in this context
-        '409':
-          description: Read guard does not match authoritative native owner, bank version or logical time
         '422':
           description: More than 100 statements match the requested closing month; no partial response is returned
 components:

@@ -16,7 +16,7 @@ name = "banking-remote-domain-python"
 version = "0.1.0"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-description = "Python banking reference implementation for remote-domain.v1"
+description = "Credit card payment advice bank with read-only customer MCP tools"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -40,7 +40,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-banking_remote_domain_python = ["population-catalogs/*.json", "schemas/*.json"]
+banking_remote_domain_python = ["schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -181,7 +181,7 @@ public class BankingAccountRepository {
     private Map<String, Object> resourceView(Resource resource, int statementLimit) {
         return Map.of("contextRef", resource.contextRef(), "subjectRef", resource.subjectRef(),
                 "version", resource.version(), "logicalTimeEpochMs", resource.logicalTime(),
-                "accounts", resource.state().customerAccounts(true).stream().map(account -> {
+                "accounts", resource.state().customerAccounts().stream().map(account -> {
                     var view = new LinkedHashMap<>(account);
                     for (String key : List.of("balance", "limit", "currentMinPayment")) {
                         if (view.containsKey(key)) view.put(key, new BigDecimal(String.valueOf(view.get(key))).stripTrailingZeros().toPlainString());
@@ -230,15 +230,12 @@ public class BankingAccountRepository {
                 jdbc.update("UPDATE banking_native_context SET metadata_json=? WHERE context_id=?",
                         mapper.writeValueAsString(metadata), contextId);
             }
-            for (var account : maps(transition.state().data().get("accounts"))) {
+            for (var account : transition.state().accounts()) {
                 jdbc.update("UPDATE banking_account SET account_data=? WHERE context_ref=? AND subject_ref=? AND account_id=?",
                         mapper.writeValueAsString(account), contextRef, subjectRef, account.get("accountId"));
             }
-            for (var event : transition.state().lastEvidenceEvents()) {
-                if ("remote_domain_credit_card_statement_closed".equals(event.get("eventType"))
-                        && new BigDecimal(String.valueOf(event.get("closingAmount"))).compareTo(new BigDecimal("-0.01")) < 0) {
-                    insertStatement(contextRef, subjectRef, statementView(event));
-                }
+            for (var event : transition.state().events()) {
+                insertStatement(contextRef, subjectRef, statementView(event));
             }
             jdbc.update("UPDATE banking_customer SET version=?,logical_time_epoch_ms=? WHERE context_ref=? AND subject_ref=?",
                     exactLong(metadata.get("resourceVersion")), exactLong(metadata.get("processedThroughEpochMs")), contextRef, subjectRef);
@@ -248,8 +245,11 @@ public class BankingAccountRepository {
         });
     }
 
+    Resource currentResource(String contextRef, String subjectRef) {
+        return transactions.execute(status -> lockedResource(contextRef, subjectRef));
+    }
+
     private Resource lockedResource(String contextRef, String subjectRef) {
-        // Native banking calculations retain their existing bounded working history.
         return lockedResource(contextRef, subjectRef, null, 100);
     }
 
@@ -275,7 +275,7 @@ public class BankingAccountRepository {
                 contextRef, subjectRef);
         return new Resource(contextRef, subjectRef, ((Number) rows.getFirst().get("version")).longValue(),
                 ((Number) rows.getFirst().get("logical_time_epoch_ms")).longValue(),
-                new BankingRemoteDomainState(Map.of("accounts", accounts, "creditCardBills", statements)),
+                new BankingRemoteDomainState(accounts, statements, List.of()),
                 contexts.isEmpty() ? Map.of() : mapper.readValue((String) contexts.getFirst().get("metadata_json"), MAP),
                 contexts.isEmpty() ? Map.of() : mapper.readValue((String) contexts.getFirst().get("configuration_json"), MAP));
     }
