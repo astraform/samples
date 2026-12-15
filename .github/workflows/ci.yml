@@ -144,16 +144,6 @@ jobs:
       - name: Test
         working-directory: providers/credit-card-payment-advice/python-fastapi-banking
         run: uv run --locked --extra test pytest
-      - name: Install profile-capable conformance SDK
-        run: uv pip install --python providers/credit-card-payment-advice/python-fastapi-banking/.venv/bin/python 'astraform-conformance==0.3.6'
-      - name: Policy Wind Tunnel conformance
-        run: |
-          PYTHONPATH="providers/credit-card-payment-advice/python-fastapi-banking/conformance${PYTHONPATH:+:${PYTHONPATH}}" \
-            providers/credit-card-payment-advice/python-fastapi-banking/.venv/bin/remote-domain-conformance \
-            --app policy_wind_tunnel_app:app \
-            --wind-tunnel \
-            --pack-id banking-python-policy-pack \
-            --preset-id hardship-python-smoke
 
   docker:
     name: Docker Images
@@ -216,6 +206,19 @@ jobs:
             docker build -f "$context/$file" -t "$ref" "$context"
             bash scripts/smoke-candidate-image.sh "$image" "$ref"
           done 3<<< "$images"
+
+      - name: Verify Java and Python payment banks against the same issued statement
+        env:
+          COMPOSE_PROJECT_NAME: payment-${{ github.run_id }}-${{ github.run_attempt }}
+          JAVA_SPRING_BANKING_IMAGE: astraform/samples-java-spring-banking:ci
+          PYTHON_FASTAPI_BANKING_IMAGE: astraform/samples-banking-starter-bank:ci
+          JAVA_SPRING_BANKING_HOST_PORT: "0"
+          PYTHON_FASTAPI_BANKING_HOST_PORT: "0"
+        run: |
+          set -euo pipefail
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --no-build --wait --wait-timeout 180 java-spring-banking python-fastapi-banking
+          python3 providers/credit-card-payment-advice/tests/test_payment_banks.py
 
   publish-images:
     name: Publish ${{ matrix.image }}
@@ -350,11 +353,6 @@ jobs:
           uv run --locked --no-dev --no-editable --group release \
             --project providers/credit-card-payment-advice/python-fastapi-banking \
             python -m unittest scripts.tests.test_ci_workflow scripts.tests.test_release scripts.tests.test_retail_packaging
-      - name: Test provider parity tooling
-        working-directory: providers/credit-card-payment-advice
-        run: |
-          python3 -m py_compile check_banking_remote_provider_parity.py
-          python3 -m unittest discover -s tests
       - name: Test payment and monthly agents and starters
         run: |
           for scenario in credit-card-payment-advice monthly-statement-review; do
