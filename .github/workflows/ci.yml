@@ -70,6 +70,8 @@ concurrency:
 jobs:
   java:
     name: Java Spring Banking
+    outputs:
+      jars: ${{ steps.jars.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -79,21 +81,30 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: |
+            scripts/ci-maven.sh
             providers/credit-card-payment-advice/java-spring-banking/pom.xml
             providers/monthly-statement-review/java-spring-banking/pom.xml
             starter-java-spring/pom.xml
-      - name: Test
-        working-directory: providers/credit-card-payment-advice/java-spring-banking
-        run: mvn -B -ntp test
-      - name: Test monthly statement provider
-        working-directory: providers/monthly-statement-review/java-spring-banking
-        run: mvn -B -ntp test
+      - name: Verify payment bank
+        run: bash scripts/ci-maven.sh providers/credit-card-payment-advice/java-spring-banking samples-java-spring-banking
+      - name: Verify monthly statement provider
+        run: bash scripts/ci-maven.sh providers/monthly-statement-review/java-spring-banking samples-monthly-statement-review-bank
       - name: Verify standalone Java provider starter
-        working-directory: starter-java-spring
-        run: mvn -B -ntp verify
+        run: bash scripts/ci-maven.sh starter-java-spring
+      - name: Save verified application JARs
+        id: jars
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: java-jars-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/java-images/*/tmp/app.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   marketing:
     name: Java Spring Marketing Ops
+    outputs:
+      jars: ${{ steps.jars.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -103,14 +114,22 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: |
+            scripts/ci-maven.sh
             providers/campaign-launch-readiness/pom.xml
             agents/campaign-launch-readiness/pom.xml
-      - name: Test
-        working-directory: providers/campaign-launch-readiness
-        run: mvn -B -ntp test
-      - name: Test Marketing Ops creative agency
-        working-directory: agents/campaign-launch-readiness
-        run: mvn -B -ntp test
+      - name: Verify campaign provider
+        run: bash scripts/ci-maven.sh providers/campaign-launch-readiness samples-marketing-ops-remote
+      - name: Verify creative agency
+        run: bash scripts/ci-maven.sh agents/campaign-launch-readiness samples-marketing-ops-creative-agency
+      - name: Save verified application JARs
+        id: jars
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: marketing-jars-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/java-images/*/tmp/app.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   python:
     name: Python FastAPI Banking
@@ -167,12 +186,12 @@ jobs:
 
           # Only the checkboxes select entries. Image and Dockerfile paths stay fixed.
           images = {
-              "publish_java_image": ("samples-java-spring-banking", "providers/credit-card-payment-advice/java-spring-banking/Dockerfile"),
+              "publish_java_image": ("samples-java-spring-banking", "providers/credit-card-payment-advice/java-spring-banking/Dockerfile", "java"),
               "publish_python_image": ("samples-banking-starter-bank", "providers/credit-card-payment-advice/python-fastapi-banking/Dockerfile"),
               "publish_banking_advice_image": ("samples-banking-starter-advice", "agents/credit-card-payment-advice/Dockerfile"),
-              "publish_marketing_image": ("samples-marketing-ops-remote", "providers/campaign-launch-readiness/Dockerfile"),
-              "publish_creative_agency_image": ("samples-marketing-ops-creative-agency", "agents/campaign-launch-readiness/Dockerfile"),
-              "publish_monthly_bank_image": ("samples-monthly-statement-review-bank", "providers/monthly-statement-review/java-spring-banking/Dockerfile"),
+              "publish_marketing_image": ("samples-marketing-ops-remote", "providers/campaign-launch-readiness/Dockerfile", "marketing"),
+              "publish_creative_agency_image": ("samples-marketing-ops-creative-agency", "agents/campaign-launch-readiness/Dockerfile", "marketing"),
+              "publish_monthly_bank_image": ("samples-monthly-statement-review-bank", "providers/monthly-statement-review/java-spring-banking/Dockerfile", "java"),
               "publish_monthly_advice_image": ("samples-monthly-statement-review-advice", "agents/monthly-statement-review/Dockerfile"),
               "publish_retail_tools_image": ("samples-retail-returns-tools", "starters/retail-returns/Dockerfile"),
               "publish_campaign_tools_image": ("samples-campaign-launch-readiness-tools", "starters/campaign-launch-readiness/Dockerfile"),
@@ -181,8 +200,10 @@ jobs:
           publish = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and inputs.get("publish_images") is True
           builds = []
           selected = []
-          for key, (name, path) in images.items():
+          for key, (name, path, *producer) in images.items():
               item = {"image": name, "file": path}
+              if producer:
+                  item["jar_job"] = producer[0]
               builds.append(item)
               if publish and inputs.get(key) is True:
                   selected.append(item)
@@ -192,18 +213,31 @@ jobs:
               print("builds=" + json.dumps(builds), file=output)
               print("publish=" + json.dumps({"include": selected}), file=output)
           PY
+      - name: Fetch verified Java applications
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.java.outputs.jars || 'missing' }},${{ needs.marketing.outputs.jars || 'missing' }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/java-images
       - name: Build and smoke all candidate images
         env:
           BUILDS: ${{ steps.image-selection.outputs.builds }}
         run: |
           set -euo pipefail
-          images="$(jq -er '.[] | [.image, .file] | @tsv' <<< "$BUILDS")"
-          while read -r image file <&3; do
+          images="$(jq -er '.[] | [.image, .file, .jar_job // "none"] | @tsv' <<< "$BUILDS")"
+          while read -r image file producer <&3; do
             ref="astraform/$image:ci"
             scenario="$(cut -d/ -f2 <<< "$file")"
             context="$(mktemp -d)"
             git archive HEAD "starters/$scenario" "agents/$scenario" "providers/$scenario" | tar -x -C "$context"
-            docker build -f "$context/$file" -t "$ref" "$context"
+            args=()
+            if [[ "$producer" != none ]]; then
+              # Supply only this application's tested JAR in place of the Dockerfile's build stage.
+              jar="$RUNNER_TEMP/java-images/$image"
+              test -s "$jar/tmp/app.jar"
+              args=(--build-context "build=$jar" --network=none)
+            fi
+            docker build "${args[@]}" -f "$context/$file" -t "$ref" "$context"
             bash scripts/smoke-candidate-image.sh "$image" "$ref"
           done 3<<< "$images"
 
@@ -278,10 +312,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Fetch selected Java applications
+        if: matrix.jar_job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs[matrix.jar_job].outputs.jars || 'missing' }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/java-images
+
       - name: Extract the selected scenario
         id: scenario
         env:
           DOCKERFILE: ${{ matrix.file }}
+          IMAGE: ${{ matrix.image }}
+          JAR_JOB: ${{ matrix.jar_job }}
         run: |
           set -euo pipefail
           scenario="$(cut -d/ -f2 <<< "$DOCKERFILE")"
@@ -289,6 +333,11 @@ jobs:
           git archive HEAD "starters/$scenario" "agents/$scenario" "providers/$scenario" | tar -x -C "$context"
           test -f "$context/$DOCKERFILE"
           echo "context=$context" >> "$GITHUB_OUTPUT"
+          if [[ -n "$JAR_JOB" ]]; then
+            jar="$RUNNER_TEMP/java-images/$IMAGE"
+            test -s "$jar/tmp/app.jar"
+            echo "build_context=build=$jar" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Resolve candidate coordinates
         id: candidate
@@ -305,6 +354,8 @@ jobs:
         with:
           context: ${{ steps.scenario.outputs.context }}
           file: ${{ steps.scenario.outputs.context }}/${{ matrix.file }}
+          build-contexts: ${{ steps.scenario.outputs.build_context }}
+          network: ${{ matrix.jar_job && 'none' || 'default' }}
           platforms: linux/amd64,linux/arm64
           push: true
           provenance: mode=min

@@ -31,7 +31,8 @@ class SamplesCiWorkflowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
-        cls.steps = workflow["jobs"]["docker"]["steps"] + workflow["jobs"]["publish-images"]["steps"]
+        cls.jobs = workflow["jobs"]
+        cls.steps = cls.jobs["docker"]["steps"] + cls.jobs["publish-images"]["steps"]
         # PyYAML can parse an unquoted "on" key as True.
         cls.inputs = workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]
 
@@ -115,6 +116,97 @@ class SamplesCiWorkflowTest(unittest.TestCase):
                 builds, selected = self.selection({"publish_images": enabled, "publish_java_image": True}, event)
                 self.assertEqual({entry["image"] for entry in builds}, set(IMAGES.values()))
                 self.assertEqual(selected, [])
+
+    def test_maven_retries_only_central_throttling_and_stages_only_verified_jars(self):
+        transfer = ("[FATAL] Non-resolvable parent POM: Could not transfer artifact "
+                    "example:parent:pom:1 from/to central (https://repo.maven.apache.org/maven2): ")
+        limited = transfer + "HTTP Status: 429"
+        cases = [
+            ([limited, transfer + "status code: 429, reason phrase: Too Many Requests (429)"], 0, ["30", "60"]),
+            ([limited] * 3, 17, ["30", "60"]),
+            ([limited.replace("[FATAL]", "[WARNING]")], 17, []),
+            ([limited, "[ERROR] Tests failed"], 17, ["30"]),
+            ([limited.replace("repo.maven.apache.org", "other.example")], 17, []),
+            ([transfer + "HTTP Status: 401"], 17, []),
+            (["[ERROR] Tests failed with status code: 429"], 17, []),
+        ]
+        for errors, status, delays in cases:
+            with self.subTest(errors=errors), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "target").mkdir()
+                (root / "target/app.jar").write_text("app")
+                (root / "target/app.jar.original").write_text("original")
+                (root / "errors").write_text("\n".join(errors) + "\n")
+                (root / "mvn").write_text(
+                    '#!/bin/bash\necho "$*" >> calls\n'
+                    'if [[ -s errors ]]; then\n'
+                    '  head -1 errors >&2\n'
+                    '  tail -n +2 errors > remaining && mv remaining errors\n'
+                    '  exit 17\n'
+                    'fi\n'
+                )
+                (root / "delays").touch()
+                (root / "sleep").write_text('#!/bin/bash\necho "$1" >> delays\n')
+                for program in ("mvn", "sleep"):
+                    (root / program).chmod(0o700)
+                result = subprocess.run(
+                    ["bash", ROOT / "scripts/ci-maven.sh", folder, "image"],
+                    env={**os.environ, "RUNNER_TEMP": folder, "PATH": f"{folder}:{os.environ['PATH']}"},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                calls = (root / "calls").read_text().splitlines()
+                self.assertEqual(["-U" in line.split() for line in calls], [False] + [True] * len(delays))
+                self.assertTrue(all(line.endswith(" verify") for line in calls))
+                self.assertEqual((root / "delays").read_text().splitlines(), delays)
+                staged = root / "java-images/image/tmp/app.jar"
+                if status == 0:
+                    self.assertEqual(staged.read_text(), "app")
+                else:
+                    self.assertFalse(staged.exists())
+
+    def test_maven_rejects_ambiguous_application_jars(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "target").mkdir()
+            for jar in ("app.jar", "other.jar"):
+                (root / "target" / jar).write_text(jar)
+            (root / "mvn").write_text("#!/bin/bash\nexit 0\n")
+            (root / "mvn").chmod(0o700)
+            result = subprocess.run(
+                ["bash", ROOT / "scripts/ci-maven.sh", folder, "image"],
+                env={**os.environ, "RUNNER_TEMP": folder, "PATH": f"{folder}:{os.environ['PATH']}"},
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Expected one packaged application JAR", result.stderr)
+            self.assertFalse((root / "java-images").exists())
+
+    def test_java_images_use_verified_jars_from_the_producing_job(self):
+        builds, _ = self.selection({})
+        expected = {}
+        for name in ("java", "marketing"):
+            steps = self.jobs[name]["steps"]
+            upload = next(step for step in steps if step.get("id") == "jars")
+            self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/java-images/*/tmp/app.jar")
+            self.assertEqual(upload["with"]["retention-days"], 1)
+            for step in steps:
+                args = step.get("run", "").split()
+                if args[:2] == ["bash", "scripts/ci-maven.sh"] and len(args) == 4:
+                    expected[args[3]] = name
+        self.assertEqual(len(expected), 4)
+        self.assertEqual({b["image"]: b["jar_job"] for b in builds if "jar_job" in b}, expected)
+        for b in builds:
+            dockerfile = (ROOT / b["file"]).read_text()
+            self.assertEqual("COPY --from=build /tmp/app.jar app.jar" in dockerfile, b["image"] in expected)
+        for name in ("Fetch verified Java applications", "Fetch selected Java applications"):
+            download = self.step(name)["with"]
+            self.assertTrue(download["merge-multiple"])
+            self.assertIn("outputs.jars", download["artifact-ids"])
+        self.assertIn('--build-context "build=$jar" --network=none',
+                      self.step("Build and smoke all candidate images")["run"])
+        self.assertEqual(self.step("Build immutable candidate")["with"]["build-contexts"],
+                         "${{ steps.scenario.outputs.build_context }}")
 
     def test_promotion_never_moves_latest_and_rejects_non_release_tags(self):
         syntax = subprocess.run(
