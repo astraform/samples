@@ -47,9 +47,12 @@ images on the same Docker host and use a fresh output directory for each build.
 | [Monthly statement review](../starters/monthly-statement-review/README.md) | Choose a customer and check-in timing. Set the bank’s model, endpoint and authentication in `private/partner.env`. Use a model that accepts JSON object responses. |
 | [Campaign launch readiness](../starters/campaign-launch-readiness/README.md) | Set `CREATIVE_AGENCY_LLM_MODEL`, endpoint and authentication in the starter’s `private/partner.env`. The campaign provider schedules the review. |
 
-For retail returns, [set customer personas and goals](../starters/retail-returns/README.md#choose-your-customers)
-in `customers.json` before setup. The last-day scenario supplies the shared
-order facts, contact options and limits. Keep business data in your own service.
+For [retail returns](../starters/retail-returns/README.md#choose-your-customers)
+and [monthly statement review](../starters/monthly-statement-review/README.md#choose-a-customer-and-check-ins),
+set personas and goals in each starter's `customers.json` before setup. Use
+`./starter.sh run all` to start the unused customers and `./starter.sh compare`
+to read saved results. Each scenario defines its own goals and evidence checks.
+Keep business data in your own service.
 
 ## Connect endpoints
 

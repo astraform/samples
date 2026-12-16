@@ -50,6 +50,11 @@ or queue a request for human review. Use `./starter.sh compare` to see
 whether each customer got the registration or review ticket they wanted.
 Keep the `runs/` directory private.
 
+[Monthly statement review](starters/monthly-statement-review/README.md#run-one-customer-or-the-group)
+uses the same customer commands with its own
+[`customers.json`](starters/monthly-statement-review/customers.json).
+Compare how each customer's choices affect the next bill and minimum due.
+
 For another scenario, use its starter guide above. Banking and campaign agents
 take their own model settings in `private/partner.env`. Payment advice defaults
 to the Spring Boot provider. Add `--bank python` to its build command for FastAPI.
