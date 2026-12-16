@@ -2,8 +2,8 @@
 
 Avery wants to know what a personal payment budget covers. This agent
 reads an issued statement from the
-[Java bank](../../providers/credit-card-payment-advice/java-spring-banking/README.md)
-or [Python bank](../../providers/credit-card-payment-advice/python-fastapi-banking/README.md).
+[Spring Boot provider](../../providers/credit-card-payment-advice/java-spring-banking/README.md)
+or [FastAPI provider](../../providers/credit-card-payment-advice/python-fastapi-banking/README.md).
 It compares the available amount separately with the minimum payment and
 the closing debt. It cannot process a payment.
 

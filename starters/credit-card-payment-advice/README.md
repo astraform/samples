@@ -32,8 +32,8 @@ From the workspace root, choose a fresh output directory and run
 python3 starters/credit-card-payment-advice/build.py --output ../payment-bundle
 ```
 
-The default Java bank runs on port 8094 inside Docker. To use the Python
-bank, add `--bank python` and use a fresh output directory. It runs on port
+The default Spring Boot provider runs on port 8094 inside Docker. For the
+FastAPI provider, add `--bank python` and use a fresh output directory. It runs on port
 8092. The builder selects the matching provider identity in the packaged
 scenario. Keep the resulting `domainId` for that bank.
 
@@ -116,7 +116,7 @@ new connections with `(cd "$platform" && ./astraform.sh up -d --force-recreate -
 
 The bank keeps records in its own PostgreSQL volume. The database only joins
 the starter's internal network. The bank and advice agent also join the
-Platform network and publish no host ports. On a cold start, the Java bank can
+Platform network and publish no host ports. On a cold start, the Spring Boot provider can
 take a minute or more to load. Check `./starter.sh ps` and
 `./starter.sh logs --tail 100 bank advice`. Once the bank is healthy,
 repeat `./starter.sh up -d --wait` if needed. Health checks do not call a model.

@@ -1,15 +1,15 @@
-# Credit card payment advice — Java bank
+# Credit card payment advice — Spring Boot provider
 
 Avery has AUD 100 to put toward an issued credit card statement. The
 [payment starter](../../../starters/credit-card-payment-advice/README.md)
-uses this Java bank by default. Follow that guide to run the full example
+uses this provider by default. Follow that guide to run the full example
 with [Platform v0.5.2](https://github.com/astraform/releases/releases/tag/v0.5.2).
 The starter handles database setup, connections and the customer launch.
 
 ## What the payment starter uses
 
 - The launcher seeds a fictional account and an issued January statement
-  in the bank’s PostgreSQL database. The packaged Java bank uses port
+  in the bank’s PostgreSQL database. The packaged provider uses port
   `8094` on its Docker network and domain ID `banking`.
 - The customer can read its own account through the `get_customer_accounts`
   MCP tool. The [advice agent](../../../agents/credit-card-payment-advice/README.md)
