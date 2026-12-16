@@ -69,7 +69,7 @@ public final class PopulationCatalogPreflight {
         if (Files.exists(DEFAULT_CATALOG)) {
             return DEFAULT_CATALOG;
         }
-        Path moduleRelative = Path.of("starter-java-spring").resolve(DEFAULT_CATALOG);
+        Path moduleRelative = Path.of("templates", "domain-provider").resolve(DEFAULT_CATALOG);
         return Files.exists(moduleRelative) ? moduleRelative : DEFAULT_CATALOG;
     }
 

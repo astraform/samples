@@ -16,7 +16,7 @@
     <version>0.1.0-SNAPSHOT</version>
     <name>Astraform Domain Provider Starter for Java and Spring</name>
     <description>Minimal Spring Boot starter for Astraform domain providers using remote-domain.v1</description>
-    <url>https://github.com/astraform/samples/tree/main/starter-java-spring</url>
+    <url>https://github.com/astraform/samples/tree/main/templates/domain-provider</url>
 
     <scm>
         <connection>scm:git:https://github.com/astraform/samples.git</connection>
