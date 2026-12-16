@@ -50,12 +50,27 @@ or queue a request for human review. Use `./starter.sh compare` to see
 whether each customer got the registration or review ticket they wanted.
 Keep the `runs/` directory private.
 
-[Monthly statement review](starters/monthly-statement-review/README.md#run-one-customer-or-the-group)
-uses the same customer commands with its own
-[`customers.json`](starters/monthly-statement-review/customers.json).
-Compare how each customer's choices affect the next bill and minimum due.
+## Compare customers in any scenario
 
-For another scenario, use its starter guide above. Banking and campaign agents
+Each source starter has its own `customers.json`. Edit the copy in your generated
+starter **before** running `init.py`. Each customer ID has a `persona` describing
+how they tend to act and a `goal` describing what they want. Use the goal
+format in that starter’s guide.
+
+| Customer definitions | Try one | What to compare |
+| --- | --- | --- |
+| [Retail returns](starters/retail-returns/customers.json) | `./starter.sh run avery` | Did the shop register the return or queue a review? |
+| [Credit card payment advice](starters/credit-card-payment-advice/customers.json) | `./starter.sh run casey` | Did the bank explain what AU$100 covers without claiming a payment? |
+| [Monthly statement review](starters/monthly-statement-review/customers.json) | `./starter.sh run morgan` | How did each customer's choices affect the next bill and minimum due? |
+| [Campaign launch readiness](starters/campaign-launch-readiness/customers.json) | `./starter.sh run quinn` | Did the agency explain the blocker and recommend a next step without claiming approval? |
+
+After setup, run all remaining customers sequentially with `./starter.sh run all`.
+For up to two at a time, use `./starter.sh run all --concurrency 2` if you have
+at least two customers. Use `./starter.sh resume ID` to recover an interrupted
+run, replacing `ID` with the original customer ID. Reopen saved results with
+`./starter.sh compare`. Read the conversation to judge the partner’s advice.
+
+Banking and campaign agents
 take their own model settings in `private/partner.env`. Payment advice defaults
 to the Spring Boot provider. Add `--bank python` to its build command for FastAPI.
 
