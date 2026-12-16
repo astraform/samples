@@ -43,6 +43,21 @@ class RetailPackagingTest(unittest.TestCase):
                                platform_release=self.configuration["platformRelease"])
             verify.assert_not_called()
 
+    def test_rejects_early_completion_before_a_customer_can_follow_up(self):
+        first = retail.FILES["scenario.json"]
+        last = retail.FILES["last-day.json"]
+        (self.directory / first).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / first, self.directory / first)
+        selected = json.loads((ROOT / last).read_text())
+        selected["launch"]["completionPolicy"]["requireCustomerFinish"] = False
+        retail.write_json(self.directory / last, selected)
+        with patch.object(retail, "ROOT", self.directory), patch.object(retail, "verify_images") as verify:
+            with self.assertRaisesRegex(ValueError, "last-day.json"):
+                retail.package(self.configuration["version"], self.images, self.directory / "output",
+                               source_revision=self.selection["sourceRevision"],
+                               platform_release=self.configuration["platformRelease"])
+            verify.assert_not_called()
+
     def test_reviewed_selector_builds_a_reproducible_standalone_archive(self):
         starter = self.selection
         arguments = ["--scenario", "returns", "--platform-release", self.configuration["platformRelease"]]
@@ -95,6 +110,7 @@ class RetailPackagingTest(unittest.TestCase):
             self.assertEqual(manifest["requiredPlatform"], {
                 "release": self.configuration["platformRelease"],
                 "completionPolicy.requestFactBindingMode": "RESOLVE_TRUSTED",
+                "completionPolicy.requireCustomerFinish": True,
             })
             self.assertNotIn("localVerificationOnly", manifest)
             self.assertEqual(json.loads(read("image-lock.json")), self.images)
@@ -105,7 +121,7 @@ class RetailPackagingTest(unittest.TestCase):
                                  "LICENSE", "NOTICE", "README.md", "RELEASE-NOTES.md", "bundle-manifest.json",
                                  "starter-config.json", "image-lock.json", "release.env", "compose.yaml",
                                  "init.py", "starter.sh", "scenario.json", "order.json", "retailer.py",
-                                 "run-customer.py", "customer-run-evidence.py")})
+                                 "run-customer.py", "customer-run-evidence.py", "last-day.json", "outcomes.py")})
             for name, relative in retail.FILES.items():
                 self.assertEqual(read(name), (ROOT / relative).read_bytes(), name)
 

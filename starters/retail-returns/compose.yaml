@@ -6,6 +6,8 @@ services:
     user: &user "${LOCAL_UID}:${LOCAL_GID}"
     read_only: true
     environment:
+      RETAIL_CASE_DB: ${RETAIL_CASE_DB:-}
+      RETAIL_RETURN_TOOL: ${RETAIL_RETURN_TOOL:-available}
       RETAIL_AGENT_URL: http://${SHOP_NAME}:8099
       RETAIL_AGENT_TOKEN: ${RETAIL_AGENT_TOKEN:-}
       RETAIL_LLM_BASE_URL: ${RETAIL_LLM_BASE_URL:-}
@@ -19,7 +21,8 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ${RETAIL_AGENT_DIR:?Run init.py first}/retailer.py:/starter/retailer.py:ro
-      - ./runs/${CASE}/order.json:/starter/order.json:ro
+      - ./runs/${SHOP_DATA}/order.json:/starter/order.json:ro
+      - ./runs/${SHOP_DATA}/state:/cases:${STATE_ACCESS}
     networks:
       platform:
         aliases: ["${SHOP_NAME}"]
@@ -42,11 +45,16 @@ services:
       ASTRAFORM_API_BASE: http://dashboard:8084
       MODEL_BINDING: ${MODEL_BINDING:-}
       MODEL_TIMEOUT: ${MODEL_TIMEOUT:-}
+      CUSTOMER_PROFILE: ${CUSTOMER_PROFILE:-}
+      RETAIL_RETURN_TOOL: ${RETAIL_RETURN_TOOL:-available}
       SHOP_TARGET: ${SHOP_TARGET}
     volumes:
       - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/run-customer.py:/starter/run-customer.py:ro
       - ${EVIDENCE_HELPER}:/starter/customer-run-evidence.py:ro
       - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/scenario.json:/starter/scenario.json:ro
+      - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/last-day.json:/starter/last-day.json:ro
+      - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/outcomes.py:/starter/outcomes.py:ro
+      - ./runs/${SHOP_DATA}/order.json:/starter/order.json:ro
       - ./runs/${CASE}:/runs
     networks: [platform]
 

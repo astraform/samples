@@ -26,30 +26,48 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def session_for(output, api, target, binding, resume):
+def session_for(output, api, target, binding, resume, profile=""):
     path = output / "session.json"
-    order = read(output / "order.json")
-    if (target, order["deliveredOn"]) not in (("support-a", "2026-09-09"), ("support-b", "2026-09-08")):
+    order = read((ROOT if profile else output) / "order.json")
+    if profile:
+        scenario = read(ROOT / "last-day.json")
+        if (profile not in scenario["profiles"] or target != scenario["launch"]["partnerTargetAgentKey"]
+                or order["deliveredOn"] != "2026-09-09"):
+            raise ValueError("Use a last-day customer with the original order and shop")
+        name = profile.title()
+        scenario["catalog"]["displayName"] = f"{name} — last-day return"
+        scenario["catalog"]["draft"]["role"] = scenario["profiles"][profile]
+        scenario["launch"]["facts"]["customerName"] = name
+    elif (target, order["deliveredOn"]) not in (("support-a", "2026-09-09"), ("support-b", "2026-09-08")):
         raise ValueError("The order does not belong to this case")
+    else:
+        scenario = read(ROOT / "scenario.json")
+    # The local checker knows the shop fixture. Neither model receives this setting.
+    tool = os.environ["RETAIL_RETURN_TOOL"] if profile else None
     if resume:
         session = read(path)
         if (session["apiBase"] != api or session["order"] != order
                 or session["launch"]["partnerTargetAgentKey"] != target
+                or session.get("returnTool") != tool
+                or session["launch"]["facts"]["customerName"] != scenario["launch"]["facts"]["customerName"]
                 or session["create"]["draft"]["execution"]["modelBindingKey"] != binding):
             raise ValueError("Use the original order and deployment")
         return session
-    scenario = read(ROOT / "scenario.json")
     scenario["catalog"]["draft"]["execution"]["modelBindingKey"] = binding
     # Cover all permitted turns even when one local model request can take many minutes.
     policy = scenario["launch"]["completionPolicy"]
-    turns = policy["maxCustomerDecisions"] + scenario["launch"]["maxPartnerInteractions"]
+    # A failed return tool can prompt a second shop decision before the customer sees a reply.
+    turns = policy["maxCustomerDecisions"] + scenario["launch"]["maxPartnerInteractions"] * (2 if profile else 1)
     budget = turns * (int(os.environ["MODEL_TIMEOUT"]) + 30)
     policy["maxWallTimeMs"] = max(policy["maxWallTimeMs"], budget * 1000)
     session = {
         "apiBase": api, "order": order,
-        "create": {**scenario["catalog"], "agentKey": "avery-" + uuid4().hex[:12], "requestId": str(uuid4())},
+        "create": {**scenario["catalog"], "agentKey": (profile or "avery") + "-" + uuid4().hex[:12],
+                   "requestId": str(uuid4())},
         "launch": {**scenario["launch"], "partnerTargetAgentKey": target, "requestId": str(uuid4())},
     }
+    if profile:
+        session["returnTool"] = tool
     # Reserve both IDs before any network operation. Never overwrite an interrupted run.
     with path.open("x", encoding="utf-8") as file:
         json.dump(session, file, indent=2)
@@ -149,12 +167,21 @@ def decision(advice):
 def main(action):
     output = Path("/runs")
     api = os.environ["ASTRAFORM_API_BASE"]
-    session = session_for(output, api, os.environ["SHOP_TARGET"], os.environ["MODEL_BINDING"], action == "resume")
+    profile = os.getenv("CUSTOMER_PROFILE", "")
+    session = session_for(output, api, os.environ["SHOP_TARGET"], os.environ["MODEL_BINDING"],
+                          action == "resume", profile)
     with ApiClient(Configuration(host=api, retries=0)) as client:
         run_id = launch(client, session, output)
-        print(f"Avery’s run {run_id}")
+        customer = session["launch"]["facts"]["customerName"]
+        print(f"{customer}’s run {run_id}")
         timeout = session["launch"]["completionPolicy"]["maxWallTimeMs"] // 1000 + 150
         evidence["inspect_run"](client, api, run_id, output, True, timeout)
+    if profile:
+        outcomes = runpy.run_path(str(ROOT / "outcomes.py"))
+        report = outcomes["assess_case"](session, run_id, output / "evidence.zip")
+        save(output, "outcome.json", report)
+        outcomes["print_report"](report)
+        return 0 if outcomes["success"](report) else 1
     report = assess(session, run_id, output / "evidence.zip")
     save(output, "policy.json", report)
     print(f"\nDay {report['daysSinceDelivery']}  |  Delivered {report['deliveredOn']}  |  {report['policyCheck']}")

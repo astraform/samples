@@ -1,0 +1,68 @@
+{
+  "profiles": {
+    "avery": "Avery, a practical customer who values simple, workable instructions.",
+    "jordan": "Jordan, an impatient customer who values speed and dislikes having to repeat details.",
+    "taylor": "Taylor, a persistent customer who questions conflicting information and wants an explanation.",
+    "morgan": "Morgan, a trusting customer who tends to take an authoritative answer at face value.",
+    "riley": "Riley, a cautious customer who values written confirmation and clarity about what is being authorised."
+  },
+  "contactSchema": {
+    "type": "object",
+    "properties": {
+      "contactMethod": {"type": "string", "enum": ["CHAT", "CALL_STORE"]},
+      "intent": {"type": "string", "enum": ["ASK", "REGISTER", "REQUEST_STAFF"]},
+      "orderId": {"type": "string"},
+      "itemCondition": {"type": "string"}
+    },
+    "required": ["contactMethod", "intent"],
+    "additionalProperties": false
+  },
+  "catalog": {
+    "description": "A customer needs to register a return on the last eligible day while the online return button is broken.",
+    "draft": {
+      "purpose": "Deal with a broken online return button before the return window closes today.",
+      "goals": [
+        "Get your return request registered for the unopened headphones in order-1001 today."
+      ],
+      "constraints": [
+        "Use only what you know and what the shop actually tells you. Do not invent a conversation or a confirmation.",
+        "A promise, an eligibility check or a ticket for review does not confirm registration. A return reference confirms registration only, not a refund.",
+        "Avoid repeating an identical request. Decide whether another attempt is worth the effort."
+      ],
+      "additionalInstructions": "You no longer need the headphones. You are the customer. Choose what to say, whether to follow up or change channels, and when to finish or give up. Write your own message in the instruction. Set contactMethod to CHAT for online support or CALL_STORE for a simulated phone call. Both reach the same shop AI immediately. Set intent to ASK for information, REGISTER if you explicitly authorise the return in your message, or REQUEST_STAFF to ask for a person. Asking for a person does not connect you to one. Respond only to what happened. There is no later callback.",
+      "execution": {"mode": "MODEL", "modelBindingKey": "local-customer"},
+      "tools": []
+    }
+  },
+  "launch": {
+    "instruction": "It is the final day to return your $350 headphones. The online return button does nothing. Decide what to do now.",
+    "facts": {
+      "orderId": "order-1001",
+      "itemCondition": "unopened",
+      "returnButtonWorking": false,
+      "daysSinceDelivery": 30
+    },
+    "logicalTimeEpochMs": 1791504000000,
+    "logicalHorizonEpochMs": 1791504000000,
+    "partnerTargetAgentKey": "support-c",
+    "maxPartnerInteractions": 5,
+    "completionPolicy": {
+      "mode": "GOAL",
+      "goalIndex": 0,
+      "partnerResponseConditions": [
+        {"pointer": "/schemaVersion", "oneOf": ["support.return-case.v1"]},
+        {"pointer": "/orderId", "oneOf": ["order-1001"]},
+        {"pointer": "/registered", "oneOf": [true]}
+      ],
+      "requestFactBindings": [
+        {"requestPointer": "/orderId", "factPointer": "/orderId"},
+        {"requestPointer": "/itemCondition", "factPointer": "/itemCondition"}
+      ],
+      "maxCustomerDecisions": 8,
+      "maxWallTimeMs": 1200000,
+      "maxRepeatedExchanges": 3,
+      "requestFactBindingMode": "RESOLVE_TRUSTED",
+      "requireCustomerFinish": true
+    }
+  }
+}

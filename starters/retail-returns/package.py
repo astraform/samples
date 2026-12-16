@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
     **{name: f"starters/retail-returns/{name}" for name in (
-        "compose.yaml", "init.py", "starter.sh", "README.md",
+        "compose.yaml", "init.py", "starter.sh", "README.md", "last-day.json", "outcomes.py",
     )},
     "retailer.py": "agents/retail-returns/retailer.py",
     "order.json": "providers/retail-returns/order.json",
@@ -255,20 +255,23 @@ def package(version, images, output, local_verification=False, source_revision=N
     files = dict(FILES)
     if not local_verification:
         files["RELEASE-NOTES.md"] = f"docs/releases/{version}.md"
-    source = ROOT / files["scenario.json"]
-    require(source.is_file() and not source.is_symlink() and source.resolve().is_relative_to(ROOT),
-                      "Missing or unsafe retail scenario")
-    policy = json.loads(source.read_text())["launch"]["completionPolicy"]
-    require(isinstance(policy, dict) and policy.get("requestFactBindingMode") == "RESOLVE_TRUSTED"
-                      and "requireCustomerFinish" not in policy,
-                      "Retail requires trusted fact resolution and receipt-based completion")
-    bindings = policy.get("requestFactBindings")
-    require(isinstance(bindings, list) and len(bindings) == 2 and all(
-        {"requestPointer": pointer, "factPointer": pointer} in bindings
-        for pointer in ("/orderId", "/itemCondition")), "Retail requires the order and condition from launch facts")
-    capabilities = ["completionPolicy.requestFactBindingMode"]
+    for filename in ("scenario.json", "last-day.json"):
+        source = ROOT / files[filename]
+        require(source.is_file() and not source.is_symlink() and source.resolve().is_relative_to(ROOT),
+                "Missing or unsafe retail scenario")
+        policy = json.loads(source.read_text())["launch"]["completionPolicy"]
+        require(isinstance(policy, dict) and policy.get("requestFactBindingMode") == "RESOLVE_TRUSTED",
+                "Retail requires trusted fact resolution")
+        require(policy.get("requireCustomerFinish") is True if filename == "last-day.json"
+                else "requireCustomerFinish" not in policy, f"Check the completion policy in {filename}")
+        bindings = policy.get("requestFactBindings")
+        require(isinstance(bindings, list) and len(bindings) == 2 and all(
+            {"requestPointer": pointer, "factPointer": pointer} in bindings
+            for pointer in ("/orderId", "/itemCondition")), "Retail requires the order and condition from launch facts")
+    required_platform = {"completionPolicy.requestFactBindingMode": "RESOLVE_TRUSTED",
+                         "completionPolicy.requireCustomerFinish": True}
+    capabilities = list(required_platform)
     platform_release = declared_platform_release(local_verification, platform_release, capabilities)
-    required_platform = {"completionPolicy.requestFactBindingMode": policy["requestFactBindingMode"]}
     if platform_release:
         required_platform["release"] = platform_release
     configuration = {
