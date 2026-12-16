@@ -43,12 +43,13 @@ images on the same Docker host and use a fresh output directory for each build.
 | Example | Partner configuration |
 | --- | --- |
 | [Retail returns](../starters/retail-returns/README.md) | The shop container uses Platform’s endpoint, chat model and timeout. For Gemini it also receives the Platform API key. Run only on a trusted host. |
-| [Credit card payment advice](../starters/credit-card-payment-advice/README.md) | Set `BANKING_LLM_MODEL`, endpoint and authentication in the starter’s `private/partner.env`. Choose a Java or Python bank. |
-| [Monthly statement review](../starters/monthly-statement-review/README.md) | Set the adviser’s `BANKING_LLM_MODEL`, endpoint and authentication in its own `private/partner.env`. The Java bank schedules statement events. |
+| [Credit card payment advice](../starters/credit-card-payment-advice/README.md) | Set `BANKING_LLM_MODEL`, endpoint and authentication in the starter’s `private/partner.env`. Choose the Spring Boot or FastAPI provider. |
+| [Monthly statement review](../starters/monthly-statement-review/README.md) | Choose a customer and check-in timing. Set the bank’s model, endpoint and authentication in `private/partner.env`. Use a model that accepts JSON object responses. |
 | [Campaign launch readiness](../starters/campaign-launch-readiness/README.md) | Set `CREATIVE_AGENCY_LLM_MODEL`, endpoint and authentication in the starter’s `private/partner.env`. The campaign provider schedules the review. |
 
-To adapt a starter, edit its scenario JSON to set the customer’s goals, facts,
-tool permissions and stopping limits. Keep business data in your own service.
+For retail returns, [set customer personas and goals](../starters/retail-returns/README.md#choose-your-customers)
+in `customers.json` before setup. The last-day scenario supplies the shared
+order facts, contact options and limits. Keep business data in your own service.
 
 ## Connect endpoints
 
@@ -120,7 +121,10 @@ you changed it. See [SDK development](#sdk-development) for dependencies.
 
 For scheduled changes, your domain provider updates the business data and
 returns a receipt and the next eligible time. A conversation or a tool read
-alone does not advance a monthly statement.
+alone does not advance a monthly statement. The monthly starter uses a
+separate `decisionSchedule` for optional check-ins. A check-in gives the
+customer another chance to act. The bank issues each statement on its own
+schedule and handles any confirmed fictional payment.
 
 ## Evaluate and adapt the result
 
@@ -132,6 +136,12 @@ decision and next step in `policy.json`. For the
 compare the customer's words in `outcome.json` with the shop AI's action,
 the registration tool result and the confirmed return reference. A review
 ticket means the shop queued a request. The return can still be unresolved.
+
+For the [quarterly review](../starters/monthly-statement-review/README.md#review-the-quarter),
+compare questions, proposals and payment confirmations with the next statement.
+A customer can ignore a check-in or finish without contacting the bank.
+Leave unexercised capabilities untested. Flag any payment the bank posted
+without the customer’s confirmation.
 
 Platform stores run evidence, including tool results. Keep `runs/`, saved
 requests, logs and exports private. To try a different policy or provider,
@@ -162,8 +172,9 @@ collisions. Existing imports and the `remote-domain.v1` protocol remain valid.
 
 Use an SDK that preserves `domainId`, `completionPolicy.requestFactBindingMode`
 and explicit Boolean values for `completionPolicy.requireCustomerFinish`.
-The payment, campaign and last-day retail profiles require the customer
-to finish. Monthly review runs through the scheduled horizon. Upgrading an SDK leaves installed
+The payment, campaign, quarterly statement and last-day retail goals
+require the customer to finish. The monthly starter also uses
+`decisionSchedule` when check-ins are enabled. Upgrading an SDK leaves installed
 Platform capabilities and existing images unchanged.
 
 ## Root Compose services
@@ -215,9 +226,9 @@ builds, follow [Platform installation](#platform-installation).
 | v0.1.0 | v0.2.0 | 0.4.2 (source only) | 0.3.2 | 1.2.0 |
 
 For [Samples v0.2.4](https://github.com/astraform/samples/releases/tag/v0.2.4),
-choose [Python issued, Java issued or Java monthly banking](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)
-or [scheduled marketing](https://github.com/astraform/samples/blob/v0.2.4/deploy/marketing-starter/README.md).
-For older installations, see the [v0.2.2 procedure for adding monthly banking](https://github.com/astraform/samples/releases/tag/v0.2.2)
+choose [credit card payment advice or monthly statement review](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)
+or [campaign launch readiness](https://github.com/astraform/samples/blob/v0.2.4/deploy/marketing-starter/README.md).
+For older installations, see the [v0.2.2 procedure for adding monthly statement review](https://github.com/astraform/samples/releases/tag/v0.2.2)
 and the [v0.2.3 launcher output changes](releases/v0.2.3.md).
 
 The [Apache License 2.0](../LICENSE) covers Astraform’s sample code,

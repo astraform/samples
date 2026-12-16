@@ -1,9 +1,10 @@
 # Astraform Samples
 
-**Can Avery return these unopened headphones?** Start with
-[retail returns](starters/retail-returns/README.md). Ask the shop on day 30,
-then try day 31. Compare the shop’s actual advice with its 30-day policy.
-The shop reads a fictional order and cannot issue a refund.
+**Can the shop’s AI register a return when the button is broken?** Start with
+[retail returns](starters/retail-returns/README.md). Compare five customers
+on the last eligible day or set a different persona and goal for each in
+[`customers.json`](starters/retail-returns/customers.json). The shop uses a
+fictional order and cannot issue a refund.
 
 ## Choose your first simulation
 
@@ -14,8 +15,8 @@ the records and services behind that response.
 | Business question | Starter | Agent | Provider |
 | --- | --- | --- | --- |
 | Can I return an unopened purchase? | [Retail returns](starters/retail-returns/README.md) | [Shop](agents/retail-returns/README.md) | [Fictional order](providers/retail-returns/order.json) |
-| What does my AU$100 budget cover? | [Credit card payment advice](starters/credit-card-payment-advice/README.md) | [Payment adviser](agents/credit-card-payment-advice/README.md) | [Java bank](providers/credit-card-payment-advice/java-spring-banking/README.md) or [Python bank](providers/credit-card-payment-advice/python-fastapi-banking/README.md) |
-| What do I owe across three monthly statements? | [Monthly statement review](starters/monthly-statement-review/README.md) | [Statement adviser](agents/monthly-statement-review/README.md) | [Java bank](providers/monthly-statement-review/java-spring-banking/README.md) |
+| What does my AU$100 budget cover? | [Credit card payment advice](starters/credit-card-payment-advice/README.md) | [Payment adviser](agents/credit-card-payment-advice/README.md) | [Spring Boot](providers/credit-card-payment-advice/java-spring-banking/README.md) or [FastAPI](providers/credit-card-payment-advice/python-fastapi-banking/README.md) |
+| How does a bank handle different customers, changing bills and payment requests over three months? | [Monthly statement review](starters/monthly-statement-review/README.md) | [Statement adviser](agents/monthly-statement-review/README.md) | [Statement provider](providers/monthly-statement-review/java-spring-banking/README.md) |
 | Why is the campaign blocked? | [Campaign launch readiness](starters/campaign-launch-readiness/README.md) | [Creative agency](agents/campaign-launch-readiness/README.md) | [Campaign operations](providers/campaign-launch-readiness/README.md) |
 
 ## Run one example from source
@@ -39,26 +40,25 @@ python3 starters/retail-returns/build.py --output ../retail-build
 cd ../retail-build/astraform-retail-returns-starter-v0.0.0-local
 ```
 
-Follow [Connect to Platform](starters/retail-returns/README.md#connect-to-platform)
-from the generated starter directory. Once Platform is running, use
-`./starter.sh run day-30` and check `runs/day-30/policy.json`. Repeat with
-`./starter.sh run day-31` to see whether the shop changes its advice.
-For a harder case, [compare five customers](starters/retail-returns/README.md#when-the-return-button-breaks)
-on the last eligible day. Astraform simulates the customer. The shop’s AI
+In the generated starter, [choose your customers](starters/retail-returns/README.md#choose-your-customers)
+and [connect to Platform](starters/retail-returns/README.md#connect-to-platform).
+Once Platform is running, use `./starter.sh run all` to try every unused
+profile in sequence. To [run customers in parallel](starters/retail-returns/README.md#when-the-return-button-breaks),
+set a concurrency limit. Astraform simulates the customers. The shop’s AI
 handles both chat and simulated calls. It can answer, use its return tool
 or queue a request for human review. Use `./starter.sh compare` to see
-which requests resulted in a registration and which still need attention.
+whether each customer got the registration or review ticket they wanted.
 Keep the `runs/` directory private.
 
 For another scenario, use its starter guide above. Banking and campaign agents
 take their own model settings in `private/partner.env`. Payment advice defaults
-to the Java bank. Add `--bank python` to its build command to use Python.
+to the Spring Boot provider. Add `--bank python` to its build command for FastAPI.
 
 ## Releases
 
 [Samples v0.2.4 downloads](https://github.com/astraform/samples/releases/tag/v0.2.4)
-include the [banking starters](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)
-and [scheduled marketing](https://github.com/astraform/samples/blob/v0.2.4/deploy/marketing-starter/README.md).
+include [credit card payment advice and monthly statement review](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)
+and [campaign launch readiness](https://github.com/astraform/samples/blob/v0.2.4/deploy/marketing-starter/README.md).
 Retail returns is available from source. Verify each download against its
 matching `.sha256` file and follow the guide inside that archive.
 
