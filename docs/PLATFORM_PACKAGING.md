@@ -126,8 +126,12 @@ alone does not advance a monthly statement.
 
 Check the customer goal, stop reason, conversation, tool receipts and business
 changes. A completed run can still contain incorrect advice or an unmet goal.
-For retail returns, compare the shop’s wording with the expected decision
-and next step in the case’s `policy.json`.
+For the two retail advice cases, compare the shop’s wording with the expected
+decision and next step in `policy.json`. For the
+[broken return button](../starters/retail-returns/README.md#when-the-return-button-breaks),
+compare the customer's words in `outcome.json` with the shop AI's action,
+the registration tool result and the confirmed return reference. A review
+ticket means the shop queued a request. The return can still be unresolved.
 
 Platform stores run evidence, including tool results. Keep `runs/`, saved
 requests, logs and exports private. To try a different policy or provider,
@@ -158,8 +162,8 @@ collisions. Existing imports and the `remote-domain.v1` protocol remain valid.
 
 Use an SDK that preserves `domainId`, `completionPolicy.requestFactBindingMode`
 and explicit Boolean values for `completionPolicy.requireCustomerFinish`.
-The payment and campaign scenarios require the customer to finish. Monthly
-review runs through the scheduled horizon. Upgrading an SDK leaves installed
+The payment, campaign and last-day retail profiles require the customer
+to finish. Monthly review runs through the scheduled horizon. Upgrading an SDK leaves installed
 Platform capabilities and existing images unchanged.
 
 ## Root Compose services

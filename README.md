@@ -43,6 +43,11 @@ Follow [Connect to Platform](starters/retail-returns/README.md#connect-to-platfo
 from the generated starter directory. Once Platform is running, use
 `./starter.sh run day-30` and check `runs/day-30/policy.json`. Repeat with
 `./starter.sh run day-31` to see whether the shop changes its advice.
+For a harder case, [compare five customers](starters/retail-returns/README.md#when-the-return-button-breaks)
+on the last eligible day. Astraform simulates the customer. The shop’s AI
+handles both chat and simulated calls. It can answer, use its return tool
+or queue a request for human review. Use `./starter.sh compare` to see
+which requests resulted in a registration and which still need attention.
 Keep the `runs/` directory private.
 
 For another scenario, use its starter guide above. Banking and campaign agents
