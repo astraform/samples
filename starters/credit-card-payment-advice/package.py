@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
     **{name: f"starters/credit-card-payment-advice/{name}" for name in (
-        "compose.yaml", "init.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
+        "compose.yaml", "init.py", "customers.py", "customers.json", "review.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
         "models/gemini.env.example", "models/ollama.env.example",
     )},
     "bank-backend.input.schema.json": "agents/credit-card-payment-advice/bank-backend.input.schema.json",
@@ -255,6 +256,10 @@ def package(version, images, output, local_verification=False, source_revision=N
         files["RELEASE-NOTES.md"] = f"docs/releases/{version}.md"
     source = ROOT / files["scenario.json"]
     require(source.is_file() and not source.is_symlink() and source.resolve().is_relative_to(ROOT.resolve()), f"Missing or unsafe starter source: {files['scenario.json']}")
+    customers = ROOT / files["customers.json"]
+    require(customers.is_file() and not customers.is_symlink() and customers.resolve().is_relative_to(ROOT.resolve()),
+            "Missing or unsafe customers.json")
+    runpy.run_path(str(Path(__file__).with_name("customers.py")))["load_customers"](customers)
     selected = json.loads(source.read_text())
     launch = selected.get("launchRequestTemplate", {})
     domain_present = "domainId" in launch

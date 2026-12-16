@@ -28,10 +28,10 @@
   "catalogDraftRequest": {
     "requestId": "<NEW_CATALOG_CREATE_REQUEST_UUID>",
     "agentKey": "banking-advice-customer-<UNIQUE_LOWERCASE_SUFFIX>",
-    "displayName": "Avery — issued-statement repayment question",
-    "description": "A budget-conscious customer asks the bank about an already-issued January statement and a personal AU$100 payment budget.",
+    "displayName": "Issued-statement repayment question",
+    "description": "A customer asks the bank about an already-issued January statement and a personal AU$100 payment budget.",
     "draft": {
-      "role": "Avery, a practical and budget-conscious credit-card customer",
+      "role": "I am a credit card customer.",
       "purpose": "Get your bank's explanation of the repayment obligation on your issued January 2026 credit-card statement and advice on how the AU$100 you have available compares with its minimum payment and full balance.",
       "goals": [
         "Obtain and understand a response from the banking advice service explaining what you must pay and by when for your issued January 2026 credit-card statement, and what your AU$100 budget covers against both the minimum payment and the full balance."
@@ -72,15 +72,9 @@
     "instruction": "Consider your current situation and available observations, then decide your next action.",
     "facts": {
       "source": "customer-context",
-      "customerName": "Avery",
       "personalPaymentBudget": {
         "amount": "100",
         "currency": "AUD"
-      }
-    },
-    "initialAgentState": {
-      "preferences": {
-        "tone": "practical and polite"
       }
     },
     "logicalTimeEpochMs": 1770249600000,

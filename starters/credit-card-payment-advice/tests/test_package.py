@@ -32,6 +32,7 @@ class BankingStarterPackageTest(unittest.TestCase):
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(destination + "\n")
+        shutil.copyfile(STARTER / "customers.json", self.root / packager.FILES["customers.json"])
         self.scenario = {"launchRequestTemplate": {"completionPolicy": {"mode": "GOAL"}}}
         (self.root / packager.FILES["scenario.json"]).write_text(json.dumps(self.scenario))
         (self.root / packager.FILES["scenario.json"]).with_name("private.env").write_text("DO_NOT_DISTRIBUTE=secret\n")
@@ -79,6 +80,14 @@ class BankingStarterPackageTest(unittest.TestCase):
             self.assertEqual(set(manifest["files"]) | {"bundle-manifest.json"}, files)
             self.assertEqual(0o755, tar.getmember(bundle.name + "/starter.sh").mode)
             self.assertEqual(0o644, tar.getmember(bundle.name + "/scenario.json").mode)
+
+    def test_invalid_roster_is_rejected_before_registry_access(self):
+        (self.root / packager.FILES["customers.json"]).write_text('{"missing":{"persona":"kind"}}')
+        with patch.object(packager.subprocess, "check_output") as registry, self.assertRaises(ValueError):
+            packager.package("v0.1.0", self.images, self.output, source_revision=self.source_revision,
+                             platform_release="v0.3.0")
+        registry.assert_not_called()
+        self.assertFalse(self.output.exists())
 
     def test_local_rehearsal_records_installed_image_ids_without_registry_calls(self):
         tags = {key: "astraform-test/" + key + ":review" for key in self.images}
@@ -356,10 +365,10 @@ class BankingStarterPackageTest(unittest.TestCase):
                     docker.assert_not_called()
                 self.assertFalse(self.output.exists())
 
-    def test_image_customer_imports_with_only_its_local_evidence_reader(self):
+    def test_image_customer_imports_with_only_its_local_helpers(self):
         standalone = Path(self.temporary.name) / "standalone-image-files"
         standalone.mkdir()
-        for name in ("run-customer.py", "customer-run-evidence.py"):
+        for name in ("run-customer.py", "customer-run-evidence.py", "customers.py"):
             shutil.copyfile(STARTER / name, standalone / name)
         result = subprocess.run([sys.executable, "-B", "run-customer.py", "--help"],
                                 cwd=standalone, capture_output=True, text=True)
@@ -376,6 +385,8 @@ class BankingStarterInitializationTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "starter"
         (self.root / "models").mkdir(parents=True)
+        for name in ("customers.py", "customers.json", "scenario.json"):
+            shutil.copyfile(STARTER / name, self.root / name)
         self.platform = Path(temporary.name) / "platform"
         (self.platform / "private").mkdir(parents=True)
         (self.platform / ".env").write_text("COMPOSE_PROJECT_NAME=astraform-trial\n")
@@ -396,6 +407,20 @@ class BankingStarterInitializationTest(unittest.TestCase):
             template = STARTER / f"models/{profile}.env.example"
             (self.root / "models" / template.name).write_bytes(template.read_bytes())
         self.enterContext(patch.object(self.initializer, "ROOT", self.root))
+
+    def test_invalid_roster_stops_initialization_before_any_connection_changes(self):
+        valid = json.dumps({"persona": "Direct", "goal": "Get an explanation."})
+        for invalid in ("{}", "[]", '{"x":' + valid + ',"x":' + valid + '}',
+                        *[json.dumps({key: json.loads(valid)}) for key in ("all", "../other", "a" * 116)],
+                        '{"a":{"goal":"why?"}}', '{"a":{"persona":"direct","goal":" "}}',
+                        '{"a":{"persona":"x","goal":"y","bindingKey":"other"}}'):
+            with self.subTest(roster=invalid):
+                (self.root / "customers.json").write_text(invalid)
+                with self.assertRaises(ValueError):
+                    self.initializer.initialize(self.platform, "gemini")
+                self.assertFalse((self.root / ".env").exists())
+                self.assertFalse((self.root / "private").exists())
+                self.assertEqual(self.original, self.runtime.read_text())
 
     def test_initialization_preserves_runtime_file_and_refuses_duplicate_configuration(self):
         inode = self.runtime.stat().st_ino

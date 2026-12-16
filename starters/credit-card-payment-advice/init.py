@@ -1,10 +1,13 @@
-"""Connect the banking starter to a fresh, initialized Astraform bundle."""
+"""Connect the bank and run independent credit card payment enquiries."""
 import argparse
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from hashlib import sha256
 import json
 import math
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import sys
 import subprocess
@@ -38,6 +41,11 @@ def initialize(platform, model=None):
     if not (ROOT / "release.env").is_file() or not (ROOT / "image-lock.json").is_file():
         raise ValueError("Use the packaged starter archive, which includes its image lock")
     configuration = starter_configuration()
+    profiles = runpy.run_path(str(ROOT / "customers.py"))
+    customers, customer_hash = profiles["load_customers"](ROOT / "customers.json")
+    scenario = (ROOT / "scenario.json").read_bytes()
+    for customer in customers:
+        profiles["configure_customer"](json.loads(scenario), customer, customers)
     port = configuration["bankPort"]
     settings = env(platform / ".env")
     project = settings.get("COMPOSE_PROJECT_NAME", "")
@@ -108,6 +116,7 @@ def initialize(platform, model=None):
                 partner, existing, bindings,
                 json.dumps({"platformDirectory": str(platform), "project": project,
                             "starterProject": name, "partnerModelProfile": model,
+                            "customersSha256": customer_hash, "scenarioSha256": sha256(scenario).hexdigest(),
                             "starterConfiguration": configuration}, indent=2) + "\n"]
     for path, content in zip(paths, contents):
         with open(path, "x", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as file:
@@ -117,12 +126,13 @@ def initialize(platform, model=None):
         file.write(bindings)
     print(f"Initialized {name} with the {model} partner profile. Saved the previous Runtime connections in private/.")
     print("Configure private/partner.env, then follow README.md to start the bank and recreate Runtime.")
+    print(f"Once services are ready, use ./starter.sh run {next(iter(customers))} or ./starter.sh run all.")
     if configuration["requiresUnreleasedPlatform"]:
         print("Check requiredPlatformCapabilities in starter-config.json against your Platform version before launch.")
     print("No services were started and no simulation was launched.")
 
 
-def compose(arguments):
+def compose_settings():
     images = env(ROOT / "release.env")
     local = env(ROOT / ".env")
     partner = env(ROOT / "private/partner.env")
@@ -131,21 +141,199 @@ def compose(arguments):
                 "POSTGRES_IMAGE": lock["postgres"]}
     if images != expected or set(local).intersection(images) or set(partner).intersection({*images, *local}):
         raise ValueError("Keep image references in release.env and deployment identity in .env")
-    settings = {**images, **local, **partner}
+    settings = {**images, **local, **partner, "PAYMENT_RUN_SUFFIX": ""}
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", local.get("COMPOSE_PROJECT_NAME", "")):
         raise ValueError("Invalid initialized starter project name")
     # Persisted settings take precedence over the caller's shell, including on down.
     command = ["docker", "compose", "--project-name", local["COMPOSE_PROJECT_NAME"],
                "--env-file", str(ROOT / "release.env"), "--env-file", str(ROOT / ".env"),
-               "--env-file", str(ROOT / "private/partner.env"), "-f", str(ROOT / "compose.yaml"), *arguments]
-    return subprocess.run(command, cwd=ROOT, env={**os.environ, **settings}).returncode
+               "--env-file", str(ROOT / "private/partner.env"), "-f", str(ROOT / "compose.yaml")]
+    return command, {**os.environ, **settings}
+
+
+def compose(arguments):
+    command, settings = compose_settings()
+    return subprocess.run([*command, *arguments], cwd=ROOT, env=settings).returncode
+
+
+def resume_options(folder, customer, settings):
+    """Only the original SDK request may be replayed, and only before confirmation."""
+    def read(name):
+        return json.loads((folder / name).read_text(encoding="utf-8"))
+
+    if not (folder / "session.json").is_file() or not (folder / "launch-request.json").is_file():
+        raise ValueError(f"No saved launch request in runs/{folder.name}. Check the original setup and output.")
+    session, request = read("session.json"), read("launch-request.json")
+    scenario = session["scenario"]
+    template = scenario["launchRequestTemplate"]
+    bank = f"http://{settings['COMPOSE_PROJECT_NAME']}-bank:{settings['BANKING_SERVICE_PORT']}"
+    if (session["bankBase"] != bank or scenario["profile"] != folder.name
+            or template["facts"]["customerName"] != customer["name"]
+            or request["requestId"] != template["requestId"]):
+        raise ValueError("Use the original customer, deployment and launch request")
+    if not (folder / "launch.json").exists():
+        if any((folder / f).exists() for f in ("manifest.json", "run.json", "evidence.zip")):
+            raise ValueError("Missing launch.json for an existing run. Preserve the original records.")
+        return ["--resume-launch"]
+    accepted = read("launch.json")
+    identity = ("requestId", "catalogAgentId", "catalogRevisionId", "catalogDefinitionDigest")
+    if (not isinstance(accepted["runId"], str) or not accepted["runId"]
+            or any(accepted[k] != request[k] for k in identity)):
+        raise ValueError("The launch response does not match the request")
+    return ["--inspect", accepted["runId"]]
+
+
+def run_customers(args, customers, connection):
+    runs = ROOT / "runs"
+    batch = args.customer == "all"
+    limit = args.concurrency or 1
+    success = True
+
+    def occupies_slot(name):
+        # Stopping the SDK's wait does not stop a journey. Only a matching terminal
+        # observation releases its slot, even if the evidence export is still pending.
+        folder = runs / name
+        if not (folder / "launch-request.json").exists() and not (folder / "launch.json").exists():
+            return False
+        try:
+            launch = json.loads((folder / "launch.json").read_bytes())
+            run = json.loads((folder / "run.json").read_bytes())
+            if (launch["runId"] and run["runId"] == launch["runId"]
+                    and run["status"] in ("COMPLETED", "FAILED", "CANCELLED")):
+                return False
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        print(f"{name} may still be active. Holding one slot. Use ./starter.sh resume {name} "
+              "before retrying the batch.", file=sys.stderr)
+        return True
+
+    pending = []
+    for name in customers:
+        folder = runs / name
+        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+            raise ValueError(f"Expected a directory at runs/{name}")
+        if args.action == "run" and (folder / "session.json").exists():
+            if not batch:
+                if not (folder / "launch-request.json").is_file():
+                    raise ValueError(f"Check runs/{name}. A session exists without a saved launch request.")
+                raise ValueError(f"Session already saved. Use ./starter.sh resume {name}")
+            print(f"{name} already started. Keeping the saved session.")
+            if occupies_slot(name):
+                limit -= 1
+                success = False
+            continue
+        if args.action == "run" and folder.exists() and any(folder.iterdir()):
+            raise ValueError(f"Check runs/{name}. Files exist without a session.")
+        pending.append(name)
+    if not pending or limit <= 0:
+        return success
+
+    command, settings = compose_settings()
+    if (settings["COMPOSE_PROJECT_NAME"] != connection["starterProject"]
+            or settings["ASTRAFORM_NETWORK"] != connection["project"] + "_default"
+            or settings["BANKING_SERVICE_PORT"] != str(connection["starterConfiguration"]["bankPort"])):
+        raise ValueError("Restore the original starter and Platform settings")
+    resume = args.action == "resume"
+    options = resume_options(runs / args.customer, customers[args.customer], settings) if resume else []
+    if args.timeout is not None:
+        options.extend(["--timeout", str(args.timeout)])
+    subprocess.run([*command, "up", "-d", "--wait", "advice"], cwd=ROOT, env=settings, check=True)
+
+    def execute(name):
+        print(f"Starting {name}. See runs/{name}/launch.json for the run ID.", flush=True)
+        (runs / name).mkdir(mode=0o700, exist_ok=True)
+        env = dict(settings, PAYMENT_RUN_SUFFIX="/" + name)
+        job = [*command, "run", "--rm", "-T", "--no-deps"]
+        if not resume:
+            record = json.dumps({"id": name, **customers[name]}, ensure_ascii=True).replace("$", r"\u0024")
+            env.update(BANKING_CUSTOMER_JSON=record, BANKING_SCENARIO_SHA256=connection["scenarioSha256"])
+            job.extend(["-e", "BANKING_CUSTOMER_JSON", "-e", "BANKING_SCENARIO_SHA256"])
+        job.append("customer")
+        if not resume:
+            job.extend(["--profile", name])
+        job.extend(["--output", "/runs/" + name, "--wait", *options])
+        return subprocess.run(job, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL if batch else None).returncode
+
+    # Keep only the active jobs submitted, leaving unused customers untouched on interruption.
+    names = iter(pending)
+    with ThreadPoolExecutor(max_workers=limit) as pool:
+        active = {}
+        while True:
+            while len(active) < limit and (name := next(names, None)) is not None:
+                active[pool.submit(execute, name)] = name
+            if not active:
+                break
+            for task in wait(active, return_when=FIRST_COMPLETED).done:
+                name = active.pop(task)
+                try:
+                    code = task.result()
+                except OSError as error:
+                    print(error, file=sys.stderr)
+                    code = 1
+                if code:
+                    success = False
+                    if batch and occupies_slot(name):
+                        limit -= 1
+                    elif (runs / name / "launch-request.json").is_file():
+                        print(f"To recover the saved launch, use ./starter.sh resume {name}.", file=sys.stderr)
+                    else:
+                        print(f"Check service health and runs/{name} before retrying.", file=sys.stderr)
+    return success
+
+
+def compare(customers, connection):
+    bank = f"http://{connection['starterProject']}-bank:{connection['starterConfiguration']['bankPort']}"
+    return runpy.run_path(str(ROOT / "review.py"))["compare"](ROOT / "runs", customers, bank)
+
+
+def starter(arguments):
+    if (arguments[:3] == ["run", "--rm", "customer"]
+            or arguments[:4] in (["run", "--rm", "-T", "customer"], ["run", "-T", "--rm", "customer"])
+            or arguments and arguments[0] not in ("run", "resume", "compare", "-h", "--help")):
+        return compose(arguments)
+    parser = argparse.ArgumentParser(prog="./starter.sh", description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=("run", "resume", "compare"))
+    parser.add_argument("customer", nargs="?", help="Customer ID in customers.json, or all for a batch")
+    parser.add_argument("--concurrency", type=int, help="Simultaneous customers for run all (default 1)")
+    parser.add_argument("--timeout", type=float, help="Maximum wait in seconds for each customer")
+    args = parser.parse_args(arguments)
+    if args.concurrency is not None and (args.action != "run" or args.customer != "all"):
+        parser.error("Only run all accepts --concurrency")
+    if args.timeout is not None and (args.action == "compare" or not math.isfinite(args.timeout) or args.timeout <= 0):
+        parser.error("Use a positive finite --timeout with run or resume")
+    if (args.action == "compare") != (args.customer is None) or (args.action == "resume" and args.customer == "all"):
+        parser.error("Use run ID, run all, resume ID or compare")
+
+    with (ROOT / "private/connection.json").open(encoding="utf-8") as file:
+        if args.action != "compare":
+            # Avoid racing another launcher or replaying a request while its reply is in flight.
+            import fcntl
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("Another customer command is running. Wait for it to finish.") from None
+        connection = json.load(file)
+        profiles = runpy.run_path(str(ROOT / "customers.py"))
+        customers, digest = profiles["load_customers"](ROOT / "customers.json")
+        if (digest != connection["customersSha256"]
+                or sha256((ROOT / "scenario.json").read_bytes()).hexdigest() != connection["scenarioSha256"]):
+            raise ValueError("Restore the original customers.json and scenario.json or use a fresh installation")
+        if args.concurrency is not None and not 1 <= args.concurrency <= len(customers):
+            parser.error(f"Choose --concurrency between 1 and {len(customers)}")
+        if args.customer is not None and args.customer != "all":
+            if args.customer not in customers:
+                parser.error("Choose an ID from customers.json")
+            customers = {args.customer: customers[args.customer]}
+        success = args.action == "compare" or run_customers(args, customers, connection)
+        return 0 if compare(customers, connection) and success else 1
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "compose":
+    if len(sys.argv) > 1 and sys.argv[1] == "starter":
         try:
-            sys.exit(compose(sys.argv[2:]))
-        except (OSError, ValueError, KeyError) as error:
+            sys.exit(starter(sys.argv[2:]))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
             print("Starter command stopped: " + str(error), file=sys.stderr)
             sys.exit(1)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -155,6 +343,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         initialize(args.platform, args.model)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print("Initialization stopped: " + str(error), file=sys.stderr)
         sys.exit(1)

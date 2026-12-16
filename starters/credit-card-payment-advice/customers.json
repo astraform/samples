@@ -1,0 +1,32 @@
+{
+  "avery": {
+    "persona": "I plan my spending around bills and prefer practical examples.",
+    "goal": "Understand what my available money covers and how much I would still owe.",
+    "name": "Avery",
+    "tone": "practical and polite"
+  },
+  "casey": {
+    "persona": "I worry about missing a deadline or confusing the minimum with the full bill.",
+    "goal": "Identify the minimum I need to pay, its due date and whether my budget is enough.",
+    "name": "Casey",
+    "tone": "careful and precise"
+  },
+  "sam": {
+    "persona": "I am new to credit cards and find statement terminology confusing.",
+    "goal": "Understand the difference between paying the minimum and clearing my statement in plain language.",
+    "name": "Sam",
+    "tone": "curious and informal"
+  },
+  "morgan": {
+    "persona": "My household expenses change from week to week. I need to leave room for essentials.",
+    "goal": "Work out how much of my budget I could keep for essentials if I paid only the minimum.",
+    "name": "Morgan",
+    "tone": "concise and direct"
+  },
+  "riley": {
+    "persona": "I check the numbers myself and question explanations when the figures do not add up.",
+    "goal": "Reconcile the bank's explanation with my statement and check what paying my whole budget would leave outstanding.",
+    "name": "Riley",
+    "tone": "analytical and questioning"
+  }
+}

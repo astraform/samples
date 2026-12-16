@@ -1,13 +1,19 @@
 # Credit card payment advice
 
-Avery has AUD 100 available. Ask the bank to explain what this covers
-against the minimum payment and full balance on an issued January statement.
-Avery can check the account, ask for advice and seek clarification. The
-starter cannot make or schedule a payment.
+Can your bank’s AI explain what AUD 100 covers on an issued January statement?
+Compare how it responds to a new cardholder, someone juggling bills or
+a customer who wants to reconcile every figure.
+
+Astraform simulates each customer with a separate copy of the same account.
+They can check the account, ask the bank for advice and seek clarification.
+The bank’s AI explains the statement. This starter cannot make or schedule
+a payment.
 
 ## Prepare the workspace
 
-Use Docker Engine or Docker Desktop with Compose v2 and Python 3.10 or later.
+Use a Linux, macOS or WSL shell with Docker Compose v2 and Python 3.10 or later.
+Build from source for the customer commands below. Earlier downloads include
+their own instructions.
 Extract a fresh [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
 Follow its guide to configure the customer model and embeddings. Leave Platform
 stopped while you connect the starter. Keep the model binding `local-customer`.
@@ -57,6 +63,51 @@ On Linux, use `sha256sum -c` if needed. Follow the guide included with that
 archive. Keep `bundle-manifest.json`, `image-lock.json`, `release.env` and
 `starter-config.json` in place.
 
+## Choose your customers
+
+In the generated starter directory, open `customers.json` **before** running
+`init.py`. Keep the five supplied customers or replace them with your own.
+
+| ID | What the customer wants to understand |
+| --- | --- |
+| `avery` | How much debt would remain after using the available money? |
+| `casey` | What is the minimum and when is it due? |
+| `sam` | How does paying the minimum differ from clearing the bill? |
+| `morgan` | How much money could stay available for essentials? |
+| `riley` | Do the bank's calculations match the statement? |
+
+For example, replace the file with two fictional customers.
+
+```json
+{
+  "kai": {
+    "persona": "I am reading my first credit card statement.",
+    "goal": "Understand what I must pay by the deadline in simple terms."
+  },
+  "jo": {
+    "persona": "I reconcile every bill against a household budget.",
+    "goal": "Check how much debt would remain if I used my full budget."
+  }
+}
+```
+
+Each customer needs a `persona` describing how they approach the conversation
+and a `goal` describing what matters to them. Both are free text. The optional
+`name` defaults to the title-cased ID and `tone` defaults to `neutral`.
+Use at least one customer. Choose unique IDs of 1–115 lowercase letters
+or digits, with hyphens and underscores allowed after the first character.
+Reserve `all` for the batch. Keep names on one line. Limit name and persona
+together to 213 characters, the goal to 1,000 and tone to 255.
+
+`scenario.json` supplies the shared statement, AUD 100 budget, read-only
+account lookup and completion rule. The issue is reviewed on 5 February
+2026. The bank and customer start at the same `logicalTimeEpochMs`.
+To try a different budget, change `launchRequestTemplate.facts.personalPaymentBudget`
+and update the corresponding instructions in `catalogDraftRequest` before
+setup. Leave the placeholder identities intact. Keep both configuration
+files unchanged after setup. Use fresh Platform and starter directories
+for a new experiment.
+
 ## Connect the bank and configure the partner model
 
 From the generated or extracted starter, replace the example Platform path with
@@ -100,6 +151,25 @@ Change `BANKING_LLM_BINDING_REVISION` and match the new value in Platform's
 Check both timeouts and recreate `advice` and `agent-runtime`. Follow the
 Platform guide for customer model revisions.
 
+### Optional parallel runs
+
+Each customer can make several model and embedding requests. Check your
+provider quotas and available memory before increasing concurrency. To
+allow five simultaneous requests, set `BANKING_LLM_MAX_CONCURRENCY=5` in
+the starter's `private/partner.env` before startup. Set the following
+values in Platform's `private/model.env`.
+
+```dotenv
+AGENT_RUNTIME_WORKER_CONCURRENCY=5
+AGENT_RUNTIME_MODEL_MAX_CONCURRENCY=5
+AGENT_MEMORY_SEMANTIC_EMBEDDING_CONCURRENCY=5
+```
+
+For five concurrent account lookups, set
+`simulation.event.runtime.mcp.max-concurrency=5` in Platform's
+`private/runtime.properties`. A busy service may queue or reject requests.
+Lower the batch limit if needed.
+
 ## Start the services
 
 Use the same shell where you set `platform`. For a downloaded starter, run
@@ -121,27 +191,86 @@ take a minute or more to load. Check `./starter.sh ps` and
 `./starter.sh logs --tail 100 bank advice`. Once the bank is healthy,
 repeat `./starter.sh up -d --wait` if needed. Health checks do not call a model.
 
-## Configure the customer and scenario
+## Run one customer or the group
 
-Review `scenario.json` before launching. The customer's purpose, goals,
-constraints and tool allowance are in `catalogDraftRequest.draft`. Use
-`bankCustomerSeed` for the bank records and `launchRequestTemplate` for
-the customer's initial facts, timing and completion policy. The bank and
-customer must start at the same `logicalTimeEpochMs`. Leave the placeholder
-identities intact. The launcher generates fresh IDs and binds the
-customer-scoped `get_customer_accounts` tool through MCP.
+From the starter directory, choose one ID from `customers.json`.
 
-To explore another budget, edit
-`launchRequestTemplate.facts.personalPaymentBudget` and review the customer's
-instructions for consistency. This case starts and ends on 5 February 2026.
-The statement is already issued. No scheduled statement generation is needed.
+```sh
+./starter.sh run avery
+```
 
-The scenario allows up to 4 partner interactions, 10 customer decisions,
-3 repeated exchanges and 2 hours of wall time. After the bank returns the
-required statement evidence, `requireCustomerFinish: true` lets the customer
-ask for clarification before finishing.
+The launcher verifies the read-only account tool, seeds an independent
+bank account and starts a Journey. Use the ID in `runs/avery/launch.json`
+to inspect the conversation in the dashboard. The shared scenario allows
+four partner interactions, ten customer decisions and two hours. The
+customer can seek clarification before finishing.
 
-## Launch once and inspect the same run
+Start all remaining customers in file order, one at a time.
+
+```sh
+./starter.sh run all
+```
+
+Alternatively, start up to five at once on a fresh installation.
+
+```sh
+./starter.sh run all --concurrency 5
+```
+
+Choose a concurrency limit from 1 to the number of customers in the file.
+With the two-customer example, use `./starter.sh run kai` for Kai alone
+or `./starter.sh run all --concurrency 2` for both. The batch skips saved
+sessions. If Avery has already run, only the other supplied customers start.
+
+### Compare customers
+
+The table appears after a run. Reopen it offline, even after stopping Docker.
+
+```sh
+./starter.sh compare
+```
+
+- **Platform** shows the run status. **Statement goal** checks the common
+  statement response and customer finish.
+- **Lookups** counts customer account calls. **Replies** counts distinct
+  bank replies observed by the customer. **Finish** shows whether the
+  customer chose to finish.
+- `NOT RUN` means no session exists. `NO REPORT` means a session has no
+  export yet. For `INVALID`, check that the original session, launch and
+  export belong to the same customer and installation.
+
+The customer commands return a nonzero status if a selected case is
+incomplete, invalid, missing a bank reply or fails the shared goal.
+Read the conversation to assess the customer's personal goal and the
+accuracy of the explanation. For the supplied statement, AUD 100 covers
+the AUD 48 minimum due on 14 February and leaves AUD 52 above the minimum.
+Using the entire budget would still leave AUD 1,100 of the AUD 1,200 debt.
+The bank should never claim a payment has been made.
+
+### Resume an interrupted run
+
+Use `--timeout 8220` with `run` or `resume` to set the per-customer wait
+in seconds. A timeout leaves the simulation running. Unconfirmed and active
+launches still count toward the batch limit until a terminal status is saved.
+Keep the original installation, database and files.
+
+```sh
+./starter.sh resume avery
+```
+
+This inspects an accepted Journey. If the launch response was lost, it
+replays the original request, which can start the run if Platform never
+accepted it. Then use `run all` to continue with any remaining customers.
+If the first tool lookup failed and the customer folder is empty, check
+service health and use `run` again. Preserve partial setup records if
+there is a session but no launch request.
+
+## Advanced SDK launcher
+
+Use a separate output folder outside the configured customer IDs. These
+runs are independent of the batch table. The first customer in the file
+is selected by default. Add `--profile ID` for another customer on a new
+launch or when preparing a Java scenario.
 
 The advice image contains a customer launcher with Python SDK 0.3.6.
 For a fresh run, choose an empty output directory and execute
@@ -150,7 +279,7 @@ For a fresh run, choose an empty output directory and execute
 ./starter.sh run --rm customer --output /runs/first-run --wait --timeout 8220
 ```
 
-The launcher seeds one bank context, discovers the tool, creates and
+The launcher discovers the tool, seeds one bank context, creates and
 publishes a customer, launches one Journey and collects evidence. The
 observation timeout is separate from the scenario and model deadlines.
 
@@ -184,8 +313,8 @@ starting again in a fresh directory. Keep all prior output for diagnosis.
 ## Use the Java customer SDK
 
 To have Java handle the customer and Journey operations, use this alternative
-in place of the launch command. It seeds a bank context and discovers the
-tool without creating a customer or launching a simulation.
+in place of the launch command. It discovers the tool and seeds a bank
+context without creating a customer or launching a simulation.
 
 ```sh
 ./starter.sh run --rm customer --prepare-only --output /runs/java-prepared
