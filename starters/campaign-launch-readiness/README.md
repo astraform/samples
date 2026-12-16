@@ -95,7 +95,7 @@ Keep confidential approval rules and real client briefs out of that file.
 ## Download and extract
 
 Choose a published version under [samples releases](https://github.com/astraform/samples/releases)
-and download the scheduled marketing archive and its matching `.sha256` file.
+and download the campaign launch readiness archive and its matching `.sha256` file.
 Keep the starter beside the separately extracted
 [Platform bundle](https://github.com/astraform/releases/releases).
 
