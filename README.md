@@ -60,14 +60,11 @@ matching `.sha256` file and follow the guide inside that archive.
 See [release notes by version](docs/releases/), the [changelog](CHANGELOG.md)
 and [version compatibility](docs/PLATFORM_PACKAGING.md#distribution-and-licenses).
 
-## Sample services
-
-These standalone examples demonstrate one integration at a time.
-
-- [Java Spring provider template](starter-java-spring/README.md) for building a domain provider.
-- [Refund Policy agent](refund-policy-agent/README.md) for trying A2A with deterministic responses or Ollama.
-
 ## SDK development
+
+To build a domain provider, copy the [Java Spring template](templates/domain-provider/README.md)
+into your own repository. It runs independently and includes a population
+catalog and conformance tests.
 
 [Connect your own services](docs/PLATFORM_PACKAGING.md) or see
 [Java and Python SDK setup](docs/PLATFORM_PACKAGING.md#sdk-development).

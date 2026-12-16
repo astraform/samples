@@ -145,7 +145,7 @@ for building a domain provider. They use
 | Python 3.12+ | [`astraform-sdk==0.3.6`](https://pypi.org/project/astraform-sdk/0.3.6/) | `astraform-conformance==0.3.6` |
 
 Java examples use Spring Boot’s parent and Maven Central. Copy the
-[Java provider template](../starter-java-spring/README.md) to start a new
+[Java provider template](../templates/domain-provider/README.md) to start a new
 service. The template is distributed as source. For Python, run
 `uv sync --locked` in the component directory to use its checked-in PyPI lock.
 
