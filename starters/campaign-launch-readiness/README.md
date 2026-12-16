@@ -1,11 +1,16 @@
 # Campaign launch readiness
 
-Quinn wants to know why a campaign is blocked and what to do next. The Marketing Ops
-provider checks launch readiness at 09:00 UTC. The Creative Agency advises Quinn on
-the missing licence and possible next steps. It cannot approve the campaign or
-contact a studio.
+Can the Creative Agency explain a blocked launch to someone who needs to act
+today? What about someone who needs evidence before taking the next step?
 
-Use Docker with Compose v2, Python 3.10+ and a fresh, checksum-verified
+Astraform simulates each customer. Marketing Ops checks launch readiness at
+09:00 UTC. The agency advises the customer on the missing licence and possible
+next steps. It cannot approve the campaign or contact the studio. Each customer
+gets a separate run with the same starting conditions.
+
+Build from source for the customer commands below. Earlier downloads include
+their own instructions. Use a Linux, macOS or WSL shell with Docker Compose v2,
+Python 3.10+ and a fresh, checksum-verified
 [Platform bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
 Configure the Platform model before connecting this starter. Use a trusted private
 network. Model calls to a remote provider can incur charges.
@@ -17,7 +22,7 @@ For a source build, keep these three folders together under one directory.
 
 | Folder | What you can change |
 | --- | --- |
-| `starters/campaign-launch-readiness/` | Quinn's scenario, SDK launcher, connection settings and packaging |
+| `starters/campaign-launch-readiness/` | Customers, shared campaign scenario, SDK launcher and deployment |
 | `agents/campaign-launch-readiness/` | The Creative Agency's advice and A2A responses |
 | `providers/campaign-launch-readiness/` | Campaign state, approval rules and scheduled review |
 
@@ -30,7 +35,7 @@ python3 starters/campaign-launch-readiness/build.py --output ../campaign-build &
   cd ../campaign-build/astraform-marketing-scheduled-starter-*/
 ```
 
-Continue with [Initialize and run](#initialize-and-run) in the unpacked directory.
+Continue with [Choose your customers](#choose-your-customers) in the unpacked directory.
 Use the same Docker engine for the build and the run. Leave local images in place.
 The source guide `starters/campaign-launch-readiness/INTEGRATION.md` also covers
 running the Java services directly and customizing the Python SDK launcher.
@@ -69,12 +74,12 @@ preserves it. Invalid or unsupported typed fields are rejected before Catalog or
 writes rather than silently removed. Omitting domainId retains provider-derived
 identity.
 
-With trusted binding, Astraform supplies bound metadata from accepted domain
-observations. The customer chooses whether to contact the agency, its message
-and unbound facts. A qualifying agency response and a later customer FINISH are
-both required; a received response alone does not establish advice quality.
-A custom scenario omitting trusted-binding mode retains legacy exact-match
-validation.
+The customer chooses whether to contact the agency and what to ask. When
+contacting it, the request must pass the agency's input schema before
+`RESOLVE_TRUSTED` can bind the five review fields to the accepted observation.
+Missing required fields can cause a schema error before the agency receives
+the question. A qualifying reply and a later customer FINISH are both
+required. Review the reply separately for accuracy.
 
 ## Choose what the models can see
 
@@ -99,16 +104,66 @@ and download the campaign launch readiness archive and its matching `.sha256` fi
 Keep the starter beside the separately extracted
 [Platform bundle](https://github.com/astraform/releases/releases).
 
-From the download directory, replace the example filename with the exact name
-of your download and verify the checksum before extraction.
+From the download directory, set `archive` to the exact filename of your
+download and verify the checksum before extraction.
 On Linux, you can use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
-archive=astraform-marketing-scheduled-starter-v0.2.4.tar.gz
 shasum -a 256 -c "$archive.sha256" &&
 tar -xzf "$archive" &&
 cd "${archive%.tar.gz}"
 ```
+
+Follow the README inside the extracted archive. If it has no `customers.json`,
+build from source to use the customer commands below.
+
+## Choose your customers
+
+In the generated starter directory, open `customers.json` before running
+`init.py`. Start with Quinn, try another customer or replace the list with
+fictional people of your own.
+
+| ID | Customer | Priority |
+| --- | --- | --- |
+| `quinn` | Quinn | Establish who could coordinate the next step. |
+| `alex` | Alex | Give the team a realistic timeline under pressure. |
+| `devon` | Devon | Check which claims have supporting evidence. |
+| `blair` | Blair | Understand the proposed handoff in plain language. |
+| `taylor` | Taylor | Find out what the agency can actually do. |
+
+For example, replace the entire file with two customers who want different
+things from the same review.
+
+```json
+{
+  "kai": {
+    "persona": "I need a short, practical answer for a busy team.",
+    "goal": "Understand which steps can begin today."
+  },
+  "jo": {
+    "persona": "I check commitments carefully before I report them.",
+    "goal": "Separate the proposed next steps from work that is already confirmed."
+  }
+}
+```
+
+Each customer needs a `persona` and a `goal`. The optional `name` defaults
+to the title-cased ID and `tone` defaults to `neutral`. Use at least one
+entry. Choose unique IDs of 1–115 lowercase letters or digits. Hyphens and
+underscores are allowed after the first character. Reserve `all` for batches.
+Keep the name on one line, the combined name and persona within 213
+characters, the goal within 1,000 and the tone within 255.
+
+The personal goal guides the customer's choices. Everyone shares the same
+campaign, review schedule and completion rule from `scenario.json`.
+Keep both files unchanged after initialization. Use fresh starter and
+Platform directories to change the experiment.
+
+**For slow models**, the 20-minute simulation limit may expire while a
+customer is waiting for advice. Before initialization, consider increasing
+`launchRequestTemplate.completionPolicy.maxWallTimeMs` in `scenario.json`
+to `7200000` (two hours). Use `--timeout 8220` when running or resuming
+a customer to allow extra time for evidence collection.
 
 ## Initialize and run
 
@@ -150,48 +205,125 @@ No service or simulation starts during initialization.
 Use a fresh installation if the Platform already has connections or custom A2A
 timeouts. Keep the existing configuration and saved runs intact.
 
-**When either role uses a slow Ollama model**, the scenario's 20-minute wall
-limit can expire before the customer receives and reviews an agency reply.
-Consider setting `launchRequestTemplate.completionPolicy.maxWallTimeMs` in the
-extracted `scenario.json` to `7200000` (two hours) before a fresh launch.
-Add `--timeout 8220` to the launch and inspection commands below to allow
-time for finalization. Initialization leaves your scenario unchanged.
+### Optional parallel runs
+
+Start with one customer at a time. Each customer can make several model
+and embedding requests. Check provider limits, costs and available memory.
+For five concurrent customers, set `CREATIVE_AGENCY_LLM_MAX_CONCURRENCY=5`
+in the starter's `private/partner.env` before startup. The agency accepts
+values from 1 to 32, with 1 as the starter default.
+
+For five simultaneous requests, adjust Platform's `private/model.env`.
+
+```dotenv
+AGENT_RUNTIME_WORKER_CONCURRENCY=5
+AGENT_RUNTIME_MODEL_MAX_CONCURRENCY=5
+AGENT_MEMORY_SEMANTIC_EMBEDDING_CONCURRENCY=5
+```
+
+Set the limit for simultaneous campaign operations in Platform's
+`private/runtime.properties`.
+
+```properties
+simulation.event.runtime.domain.max-concurrency=5
+```
+
+The provider and Platform can queue or reject requests when busy. Lower the
+batch limit if needed.
+
+### Start services
 
 For a verified public archive, run `./starter.sh pull` from the unpacked
-directory. Skip that step for local builds. Keep the same shell where you set
-`platform`. Start Platform, reload the connections, then start the sample
-services and launch one customer.
+directory. Skip that step for local builds. With Platform configured but
+stopped, use the same shell where you set `platform`.
 
 ```sh
-(cd "$platform" && ./astraform.sh up -d --wait &&
-  ./astraform.sh up -d --force-recreate --wait agent-runtime) &&
+(cd "$platform" && ./astraform.sh up -d --wait) &&
   ./starter.sh config --quiet &&
-  ./starter.sh up -d --wait &&
-  ./starter.sh run --rm customer --output /runs/first --wait
+  ./starter.sh up -d --wait
 ```
 
-A new launch creates and publishes one Catalog definition and launches one
-journey. The helper saves the operation identities before its first write.
-A response timeout never causes a replacement customer or launch.
+If Platform was running during initialization, reload the new connections
+with `(cd "$platform" && ./astraform.sh up -d --force-recreate --wait agent-runtime)`.
 
-After acceptance, the launcher prints the Catalog IDs, `launch.requestId` and
-`launch.runId`. To resume inspection, replace `RUN_ID` with that run ID or
-`runId` from `runs/first/manifest.json`. Use the same API deployment.
+## Run one customer or the group
+
+Try one customer. Replace `quinn` with an ID from your file if you changed it.
 
 ```sh
-./starter.sh run --rm customer --inspect RUN_ID --output /runs/first --wait
+./starter.sh run quinn
 ```
 
-The final summary shows `runId`, `status`, `goal.status` and `stopReason`.
-If the platform supplies no goal status, `goal` is `null`. Under `runs/first/`,
-read `launch-request.json` and `launch.json` for the full request and accepted
-response. Review `run.json`, `ledger.json` and, once available, `evidence.zip`
-to assess the advice. A successful export can contain a failed or abandoned goal.
+Run the remaining customers in file order, one at a time.
 
-The observer defaults to 1,500 seconds for the original 1,200-second wall
-limit. Changing an observer timeout does not extend a simulation. `--inspect`
-performs only reads. If the launch response never arrives, keep `session.json`
-and `launch-request.json` for recovery. Do not launch a replacement.
+```sh
+./starter.sh run all
+```
+
+Alternatively, choose a limit between 1 and the number of customers. With
+the supplied five, this starts up to five at once. With Kai and Jo,
+use `--concurrency 2`.
+
+```sh
+./starter.sh run all --concurrency 5
+```
+
+Each run creates and publishes a separate Catalog definition, launches one
+Journey and saves its files under `runs/<id>/`. Open the run ID from
+`launch.json` in the dashboard to read the conversation. A batch skips
+all saved sessions. A launch without a confirmed end still counts toward
+the limit. The observer waits up to 1,500 seconds per customer by default.
+Use `--timeout` to change the wait in seconds. A timeout leaves the Journey
+running.
+
+### Resume an interrupted run
+
+```sh
+./starter.sh resume quinn
+```
+
+Keep the original deployment and files. With a confirmed run ID, this reads
+the existing Journey and collects its evidence. If a launch response was
+lost, the launcher submits the identical saved request. Platform returns
+the existing run if already accepted. Otherwise the request can start a new
+simulation. If no launch request was saved, check service health and preserve
+any setup records. After recovery, use `run all` again for remaining customers.
+
+### Compare customers
+
+```sh
+./starter.sh compare
+```
+
+The batch prints a comparison automatically. Reopen it offline from the
+same directory, even after stopping Docker. The table checks each original
+`evidence.zip` against its saved customer, deployment and run. It shows
+the shared goal, agency replies seen by the customer, last advice disposition and
+whether the customer finished.
+
+`PASS` means the Journey completed, the shared goal was achieved, an agency
+reply recommended escalation or a plan, and the customer finished.
+`ESCALATE` and `UNBLOCK_PLAN` describe recommendations. Neither confirms
+that anyone contacted the studio or cleared the blocker. Review the original
+conversation to decide whether the advice was accurate and served that
+customer's personal goal.
+
+`NOT RUN` means no session exists. `NO REPORT` means the export is missing.
+For `INVALID`, check the original launch, customer and evidence files.
+Customer commands return a nonzero status for missing or invalid results or
+an unmet completion check.
+
+For separate SDK experiments, use a new output folder outside your customer
+IDs. These runs stay separate from the batch table.
+
+```sh
+./starter.sh run --rm customer --profile quinn --output /runs/extra --wait
+```
+
+The advanced launcher defaults to the first customer. With the original
+`--output` and `--wait`, replace `--profile quinn` with `--inspect RUN_ID`
+for a confirmed run or `--resume-launch` for an unconfirmed launch. The
+advanced command reports SDK operation success separately from goal status.
 
 Keep `.env`, `private/`, `runs/`, terminal output and logs private. For support,
 share the versions, failed step and a redacted error. To discuss results,
@@ -200,8 +332,8 @@ and why the run stopped. Omit identifiers and raw messages.
 
 ## Scenario and provider configuration
 
-The marketing example has one customer goal: understand the actual readiness
-finding and get practical agency advice. The customer can clarify an answer or
+The shared goal is to understand the actual readiness finding and get
+practical agency advice. The customer can clarify an answer or
 propose a handoff for agency feedback within that conversation. The models choose
 their messages and actions; the example does not prescribe follow-up turns,
 require a proposal, force success or perform an external handoff.
@@ -215,9 +347,8 @@ boundary.
 
 The selected timing variant is recorded in `starter-config.json`, and its complete
 configuration is shipped as `scenario.json`. Compose selects that file through
-`MARKETING_SAMPLE_FILE`. Edit the complete scenario before a fresh launch to
-change its customer, facts or limits; existing runs retain their accepted
-configuration. The source launcher also accepts a complete configuration through
+`MARKETING_SAMPLE_FILE`. Set shared facts and limits before initialization.
+Set individual preferences and goals in `customers.json`. The source launcher also accepts a complete configuration through
 `MARKETING_SAMPLE_FILE`.
 
 All authored scenarios require a qualifying partner receipt **and a later
@@ -241,6 +372,14 @@ use the same selected record. When changing the provider or schema from source,
 rebuild the domain image and update its matching Runtime binding revision with
 the schema before a fresh run. Unmodified public archives already include the
 matching schema and image bindings.
+
+If you see `MODEL_RESPONSE_INVALID_SCHEMA` when a customer tries to contact
+the agency, check the request against `input.schema.json`. The facts must
+include `scenario` set to `launch-blocker` and all five fields from the same
+observed `selectedReview` record — `campaignKey`, `queueState`, `reviewSummary`,
+`approvalId` and `reviewFacts`. Preserve the reported values, including
+unknowns. Never invent missing fields or use future findings to fill them in.
+Check that the configured customer model can produce this structured request.
 
 Both templates request high reasoning effort. For Ollama, choose a model that
 supports thinking. Allow enough context on the server for the customer request,

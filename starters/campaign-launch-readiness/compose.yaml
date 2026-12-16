@@ -38,7 +38,7 @@ services:
       CREATIVE_AGENCY_LLM_MAX_RESPONSE_BYTES: ${CREATIVE_AGENCY_LLM_MAX_RESPONSE_BYTES:-131072}
       CREATIVE_AGENCY_LLM_READ_TIMEOUT: ${CREATIVE_AGENCY_LLM_READ_TIMEOUT:-120s}
       CREATIVE_AGENCY_LLM_MAX_ATTEMPTS: "1"
-      CREATIVE_AGENCY_LLM_MAX_CONCURRENCY: "1"
+      CREATIVE_AGENCY_LLM_MAX_CONCURRENCY: ${CREATIVE_AGENCY_LLM_MAX_CONCURRENCY:-1}
       CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS: ${CREATIVE_AGENCY_A2A_AGENT_TIMEOUT_SECONDS:-140}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -54,6 +54,7 @@ services:
     user: "${LOCAL_UID:?Run python3 init.py first}:${LOCAL_GID:?Run python3 init.py first}"
     environment:
       ASTRAFORM_API_BASE: http://dashboard:8084
+      CAMPAIGN_STARTER_PROJECT: ${COMPOSE_PROJECT_NAME}
       MARKETING_SAMPLE_FILE: /starter/scenario.json
       MARKETING_DOMAIN_BINDING_KEY: marketing-ops
       CREATIVE_AGENCY_TARGET_KEY: creative-agency
@@ -71,14 +72,26 @@ services:
         bind:
           create_host_path: false
       - type: bind
+        source: ./customers.py
+        target: /starter/customers.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./customers.json
+        target: /starter/customers.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: ./scenario.json
         target: /starter/scenario.json
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ./runs
-        target: /runs
+        source: ./runs${CAMPAIGN_RUN_SUFFIX:-}
+        target: /runs${CAMPAIGN_RUN_SUFFIX:-}
         bind:
           create_host_path: false
     networks: [platform]

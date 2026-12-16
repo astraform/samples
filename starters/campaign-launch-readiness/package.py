@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
     **{name: f"starters/campaign-launch-readiness/{name}" for name in (
-        "compose.yaml", "init.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
+        "compose.yaml", "init.py", "customers.py", "customers.json", "review.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
         "models/gemini.env.example", "models/ollama.env.example",
     )},
     "run-customer.py": "starters/campaign-launch-readiness/run-customer.py",
@@ -253,6 +254,10 @@ def package(version, images, output, local_verification=False, source_revision=N
     source = ROOT / files["scenario.json"]
     require(source.is_file() and not source.is_symlink() and source.resolve().is_relative_to(ROOT.resolve()),
                       f"Missing or unsafe starter source: {files['scenario.json']}")
+    roster = ROOT / files["customers.json"]
+    require(roster.is_file() and not roster.is_symlink() and roster.resolve().is_relative_to(ROOT.resolve()),
+            "Missing or unsafe customers.json")
+    runpy.run_path(str(Path(__file__).with_name("customers.py")))["load_customers"](roster)
     selected = json.loads(source.read_text())
     launch = selected.get("launchRequestTemplate", {})
     domain_present = "domainId" in launch

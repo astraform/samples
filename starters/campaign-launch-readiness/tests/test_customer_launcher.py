@@ -1,5 +1,6 @@
 """Persist marketing identities and resume reads without replacement launches."""
 import contextlib
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import io
@@ -118,6 +119,73 @@ class MarketingCustomerLauncherTest(unittest.TestCase):
         self.assertEqual(before, {file.name: file.read_bytes() for file in self.output.iterdir()})
         self.assertFalse((self.output / "launch.json").exists())
 
+    def test_uncertain_launch_replays_same_sdk_request_without_a_second_catalog_write(self):
+        catalog = self.catalog()
+        journeys = MagicMock()
+        attempts = []
+
+        def launch(request, **kwargs):
+            with launcher.ApiClient() as client:
+                body = client.sanitize_for_serialization(request)
+            attempts.append(body)
+            if len(attempts) == 1:
+                raise ReadTimeoutError(None, "/launch", "uncertain")
+            return document({**body, "runId": "same-run"})
+
+        journeys.launch_agent_journey.side_effect = launch
+        with patch.object(launcher, "AgentCatalogApi", return_value=catalog), \
+             patch.object(launcher, "AgentJourneysApi", return_value=journeys), \
+             patch.dict(os.environ, {"CAMPAIGN_STARTER_PROJECT": "demo"}):
+            args = ["--output", str(self.output)]
+            with self.assertRaises(ReadTimeoutError):
+                launcher.main(["--profile", "devon", *args])
+            request = json.loads((self.output / "launch-request.json").read_bytes())
+            self.assertEqual("Devon", request["facts"]["customerName"])
+            with patch.dict(os.environ, {"CAMPAIGN_STARTER_PROJECT": "another"}), self.assertRaises(ValueError):
+                launcher.main(["--resume-launch", *args])
+            self.assertEqual(0, launcher.main(["--resume-launch", *args]))
+            with self.assertRaisesRegex(ValueError, "accepted"):
+                launcher.main(["--resume-launch", *args])
+        self.assertEqual([request, request], attempts)
+        catalog.create_agent_definition.assert_called_once()
+        catalog.publish_agent_definition.assert_called_once()
+
+    def test_busy_preflight_is_bounded_and_never_replaces_a_launch_request(self):
+        for code, allowed, expected in [("NATIVE_DOMAIN_CAPACITY_UNAVAILABLE", True, 3),
+                                        ("NATIVE_DOMAIN_CAPACITY_UNAVAILABLE", False, 1),
+                                        ("UNKNOWN", True, 1)]:
+            with self.subTest(code=code, allowed=allowed):
+                catalog, journeys = self.catalog(), MagicMock()
+                rejected = launcher.ApiException(status=503)
+                rejected.body = json.dumps({"code": code, "retryable": allowed})
+                journeys.launch_agent_journey.side_effect = rejected
+                output = self.output.parent / (code + str(allowed))
+                with patch.object(launcher, "AgentCatalogApi", return_value=catalog), \
+                        patch.object(launcher, "AgentJourneysApi", return_value=journeys), \
+                        patch.object(launcher.time, "sleep"), self.assertRaises(launcher.ApiException):
+                    launcher.main(["--profile", "blair", "--output", str(output)])
+                attempts = journeys.launch_agent_journey.call_args_list
+                self.assertEqual(expected, len(attempts))
+                self.assertTrue(all(call.args[0] is attempts[0].args[0] for call in attempts))
+                self.assertFalse((output / "launch.json").exists())
+                catalog.create_agent_definition.assert_called_once()
+                catalog.publish_agent_definition.assert_called_once()
+
+    def test_mismatched_profile_or_changed_scenario_stops_before_any_write(self):
+        data = (DIRECTORY / "sample-configuration.json").read_bytes()
+        payload = {"id": "alex", "persona": "I check dates.", "goal": "Understand the deadline."}
+        for profile, digest in [("alex", "wrong"), ("devon", sha256(data).hexdigest())]:
+            with self.subTest(profile=profile), patch.dict(os.environ, {
+                    "CAMPAIGN_SCENARIO_SHA256": digest,
+                    "CAMPAIGN_CUSTOMER_JSON": json.dumps(payload)}), \
+                    patch.object(launcher, "AgentCatalogApi") as catalog, \
+                    patch.object(launcher, "AgentJourneysApi") as journeys:
+                with self.assertRaises(ValueError):
+                    launcher.main(["--profile", profile, "--output", str(self.output)])
+                self.assertFalse(self.output.exists())
+                catalog.return_value.create_agent_definition.assert_not_called()
+                journeys.assert_not_called()
+
     def test_uncertain_launch_without_output_retains_request_id_and_omits_instruction(self):
         journeys = MagicMock()
         journeys.launch_agent_journey.side_effect = ReadTimeoutError(None, "/launch", "response unknown")
@@ -135,7 +203,13 @@ class MarketingCustomerLauncherTest(unittest.TestCase):
         catalog = self.catalog()
         journeys = MagicMock()
         accepted = {"runId": "run-1", "displayName": "Private campaign owner"}
-        journeys.launch_agent_journey.return_value = document(accepted)
+        def accept(request, **kwargs):
+            with launcher.ApiClient() as client:
+                body = client.sanitize_for_serialization(request)
+            for key in ("requestId", "catalogAgentId", "catalogRevisionId", "catalogDefinitionDigest"):
+                accepted[key] = body[key]
+            return document(accepted)
+        journeys.launch_agent_journey.side_effect = accept
         condition = {"pointer": "/campaign/id", "oneOf": ["private-campaign"]}
         goal = {"status": "ACHIEVED", "achievementEvidence": {
             "matchedConditions": [condition], "receiptDigest": "private-receipt"}}
@@ -300,7 +374,12 @@ class MarketingCustomerLauncherTest(unittest.TestCase):
                         self.assert_native_launch_body(client, requests, output, result)
                         created_draft = client.sanitize_for_serialization(
                             catalog.create_agent_definition.call_args.args[0])["draft"]
-                        self.assertEqual(scenario["catalogDraftRequest"]["draft"], created_draft)
+                        quinn = json.loads((DIRECTORY / "customers.json").read_text())["quinn"]
+                        draft = scenario["catalogDraftRequest"]["draft"]
+                        draft["role"] = f"My name is Quinn. {draft['role']} {quinn['persona']}"
+                        draft["goals"].append(quinn["goal"])
+                        self.assertEqual(draft, created_draft)
+                        scenario["launchRequestTemplate"]["domain"]["personaConfiguration"]["personaName"] = "quinn"
                         self.assertEqual(scenario["launchRequestTemplate"]["domain"], requests[0]["body"]["domain"])
                         self.assertIs(True, requests[0]["body"]["completionPolicy"]["requireCustomerFinish"])
                         self.assertEqual(policy["requestFactBindingMode"], requests[0]["body"]["completionPolicy"]["requestFactBindingMode"])

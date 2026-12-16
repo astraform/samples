@@ -1,0 +1,32 @@
+{
+  "quinn": {
+    "name": "Quinn",
+    "persona": "I organise campaign work around clear next steps and prefer short, practical answers.",
+    "goal": "Identify who could coordinate the next step and what I should ask them to do.",
+    "tone": "concise, practical and polite"
+  },
+  "alex": {
+    "name": "Alex",
+    "persona": "I am under pressure to keep the launch date. I want to move quickly and dislike vague timelines.",
+    "goal": "Find out what can move forward today and what timing I can responsibly give my team.",
+    "tone": "urgent and direct"
+  },
+  "devon": {
+    "name": "Devon",
+    "persona": "I check assumptions closely before I recommend releasing creative work.",
+    "goal": "Understand what evidence supports the recommendation and what still needs verification.",
+    "tone": "precise and questioning"
+  },
+  "blair": {
+    "name": "Blair",
+    "persona": "I am coordinating a launch for the first time. Internal jargon and unclear responsibilities confuse me.",
+    "goal": "Understand the finding well enough to explain the proposed handoff in plain language.",
+    "tone": "curious and candid"
+  },
+  "taylor": {
+    "name": "Taylor",
+    "persona": "I manage several suppliers and prefer someone else to take charge when work stalls.",
+    "goal": "Work out which next steps the agency can help with and which actions I need to arrange.",
+    "tone": "friendly and persistent"
+  }
+}

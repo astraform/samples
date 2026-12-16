@@ -102,13 +102,11 @@ operator configuration, not advance knowledge in the customer's initial facts.
 Historical checkpoints without structured facts also remain unreported; the
 provider does not infer facts from their prose.
 
-With `requestFactBindingMode: "RESOLVE_TRUSTED"`, Astraform fills each configured
-bound request field from the customer's current accepted observations, including
-`reviewSummary` and `reviewFacts`. The model still chooses whether and when to contact the agency,
-its instruction or question, and any unbound facts; the platform supplies the
-bound metadata without asking the model to copy long facts verbatim. The agency
-receives the actual finding rather than only a blocked status and still chooses
-its own advice. Configured success requires an
+The customer chooses whether and when to contact the agency and what to ask.
+The proposed request must first satisfy [the input schema](input.schema.json).
+With `requestFactBindingMode: "RESOLVE_TRUSTED"`, Astraform then uses the
+accepted review observation as the source of the five bound fields at dispatch.
+The agency decides what to recommend. Configured success requires an
 actual JSON response with scenario `launch-blocker` and disposition `ESCALATE`
 or `UNBLOCK_PLAN`; those existing conditions are unchanged. All templates also
 set `completionPolicy.requireCustomerFinish:true`: a qualifying receipt alone
@@ -211,23 +209,26 @@ If the agency requires a token, configure
 `simulation.event.runtime.a2a.targets.creative-agency.token` using your existing
 secret configuration. Never place that secret in the Catalog or launch body.
 
-Set the target's `input-schema-json` from [`input.schema.json`](input.schema.json).
-This target accepts enquiries about the **observed campaign state**:
-The operation selector `scenario: "launch-blocker"`, `approvalId`, `campaignKey`,
-`queueState`, `reviewSummary` and `reviewFacts` are required. The exact provider states are
-`review_pending`, `blocked`, `active` and `clear`. The launch's existing
-`requestFactBindings` identify trusted sources for the selected approval,
-campaign, queue state, review summary and explicit facts. All templates select
-`requestFactBindingMode: "RESOLVE_TRUSTED"`:
-Astraform projects these fields from the latest accepted provider observation
-into the dispatched request. These fields come from matching fields under
-`/domain/observation/selectedReview`, rather than combining an aggregate queue
-state with whichever approval happens to be first. Before 09:00 the selected
-summary describes the pending task and the review facts are unreported; after the
-review it contains the configured finding and facts. A model-supplied omission
-or paraphrase does not replace the bound source. Missing trusted evidence still
-fails admission. Omitted mode or explicit `VALIDATE` retains the legacy exact-match
-validation behavior; explicit modes require a typed SDK that preserves them. The current provider revision is
+Set the target's `input-schema-json` from [input.schema.json](input.schema.json).
+An agency request must pass that schema before trusted binding. In
+`partnerRequest.facts`, set `scenario` to `launch-blocker` and include
+`approvalId`, `campaignKey`, `queueState`, `reviewSummary` and `reviewFacts`
+from the same `/domain/observation/selectedReview` record. Preserve the exact
+review summary and structured facts. Use the current observation only.
+The provider can report `review_pending`, `blocked`, `active` or `clear`.
+Before 09:00, the summary describes the pending task and the findings
+are unreported. The provider publishes its finding when the review runs.
+
+A missing or malformed required field can cause `MODEL_RESPONSE_INVALID_SCHEMA`
+before dispatch. Check the customer model's structured request and the
+active input schema. Never infer missing fields from narrative text or
+substitute an aggregate queue state. For a valid request,
+`requestFactBindingMode: "RESOLVE_TRUSTED"` uses `requestFactBindings` to
+source those five fields from the latest accepted provider observation.
+Missing trusted evidence still prevents dispatch. Omitting the mode or using
+`VALIDATE` retains exact-match validation.
+
+The current provider revision is
 `marketing-ops.native-events.v4`; update its Runtime binding and the target's
 input schema/revision together before creating new runs.
 
@@ -273,8 +274,14 @@ customer decision. To allow two hours, copy the selected scenario, set
 `MARKETING_SAMPLE_FILE` with the path to that copy before launch. Add
 `--timeout 8220` to the command when using `--wait` for a longer run.
 
-From the sample repository root, install the published package in Python 3.12+
-and launch the customer.
+Use [customers.json](customers.json) to choose a campaign customer's
+persona and goal. The first entry is the default. Each launch appends the
+personal goal to the shared goal and keeps the same provider-owned review
+and trusted fact bindings. To run a group from a packaged starter, see
+[Run one customer or the group](README.md#run-one-customer-or-the-group).
+
+From the repository root, install the published package in Python 3.12+
+and launch a customer by ID.
 
 ```bash
 python3 -m venv .venv
@@ -282,7 +289,7 @@ python3 -m venv .venv
 python3 -m pip install 'astraform-sdk==0.3.6'
 ASTRAFORM_API_BASE=http://localhost:8084 \
   python3 starters/campaign-launch-readiness/run-customer.py \
-  --output /tmp/marketing-advice --wait
+  --profile quinn --output /tmp/marketing-advice --wait
 ```
 
 `MARKETING_SAMPLE_FILE` overrides the default with a complete configuration.
@@ -292,6 +299,8 @@ start and horizon are both the 09:00 review boundary. It keeps the same customer
 goal while admitting due work at the current boundary instead of starting before
 the review. Use a fresh output directory for each intentional launch. You can
 also supply an edited complete configuration through the same override.
+The launcher reads `customers.json` beside the chosen configuration and falls
+back to the file beside the launcher if the configuration has no roster.
 
 The current provider source uses Java SDK/conformance **0.4.6** from Maven
 Central with shared contract **1.2.6**. These domain callbacks do not provide the
@@ -310,7 +319,7 @@ silently removed or manually inserted into raw HTTP.
 The launcher uses the generated Catalog and Agent Journey APIs. Its local
 [`customer-run-evidence.py`](customer-run-evidence.py) helper saves requests,
 polls for status and exports the same run through the SDK. The standalone archive
-mounts both Python files read-only.
+mounts the launcher, customer definitions and evidence helper read-only.
 
 For the authored templates and a custom `MARKETING_SAMPLE_FILE` supplying
 `completionPolicy.requireCustomerFinish` as either `true` or `false`, the launcher
@@ -411,8 +420,9 @@ retired clock-runtime workflows are not supported launch instructions.
 The existing launcher accepts `--output DIRECTORY --wait` to save the create,
 publish and launch identities before their requests, then inspect the accepted
 run and export terminal evidence. A new launch requires an empty directory;
-a transport error never triggers automatic creation/publication/launch retries.
-Use the returned run ID to resume:
+a transport timeout never causes a new customer or request. If the domain
+temporarily has no launch capacity, the SDK launcher can submit the same
+request up to three times. Use the returned run ID to resume.
 
 ```sh
 ASTRAFORM_API_BASE=http://localhost:8084 \
@@ -423,7 +433,10 @@ ASTRAFORM_API_BASE=http://localhost:8084 \
 `--inspect` is read-only. Status/ledger/export reads can retry bounded temporary
 transport errors against that same run. The observer waits up to 1,500 seconds
 by default. Changing `--timeout` changes only that wait. If it expires, inspect
-the same run again. Saved evidence keeps unsuccessful goals and original messages.
+the same run again. If you saved `launch-request.json` but never received a run
+ID, replace `--inspect RUN_ID` with `--resume-launch` on that same deployment.
+It submits the original request and may start the Journey if it was never
+accepted. Saved evidence keeps unsuccessful goals and original messages.
 
 [The campaign starter](README.md)
 packages the launcher, selected scenario and private-network image topology. Use images

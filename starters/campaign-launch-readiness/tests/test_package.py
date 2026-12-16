@@ -129,7 +129,8 @@ class MarketingStarterPackageTest(unittest.TestCase):
             self.assertEqual(capabilities, configuration["requiredCustomerSdkCapabilities"])
             original = "sample-configuration.json" if scenario == "scheduled" else "current-state-configuration.json"
             self.assertEqual((STARTER / original).read_bytes(), (bundle / "scenario.json").read_bytes())
-            self.assertEqual((STARTER / "run-customer.py").read_bytes(), (bundle / "run-customer.py").read_bytes())
+            for artifact in ("run-customer.py", "customers.py", "customers.json", "review.py"):
+                self.assertEqual((STARTER / artifact).read_bytes(), (bundle / artifact).read_bytes())
             self.assertEqual((STARTER / "customer-run-evidence.py").read_bytes(), (bundle / "customer-run-evidence.py").read_bytes())
             self.assertEqual(scenario, json.loads((bundle / "starter-config.json").read_text())["scenario"])
             for name, metadata in manifest["files"].items():
@@ -262,6 +263,22 @@ class MarketingStarterPackageTest(unittest.TestCase):
         self.assertNotEqual(0, missing.returncode)
         self.assertIn("customer-run-evidence.py", missing.stderr)
 
+    def test_bad_roster_stops_packaging_before_docker_or_output(self):
+        path = self.starter / "customers.json"
+        person = {"persona": "I plan launches.", "goal": "Get a realistic timeline."}
+        cases = [{}, [], {"all": person}, {"../quinn": person}, {"a" * 116: person},
+                 {"id": {**person, "tone": ""}}, {"id": {**person, "goal": []}},
+                 {"id": {**person, "unknown": "field"}}, {"id": {**person, "name": "A\nB"}},
+                 {"id": {**person, "persona": "x" * 214}}, {"id": {**person, "goal": "x" * 1001}}]
+        duplicate = '{"quinn":' + json.dumps(person) + ',"quinn":' + json.dumps(person) + '}'
+        for raw in [duplicate, *map(json.dumps, cases)]:
+            with self.subTest(raw=raw[:60]), patch.object(packager.subprocess, "check_output") as docker:
+                path.write_text(raw)
+                with self.assertRaises(ValueError):
+                    packager.package("v0.1.0", self.images, self.directory / "bad", True, "a" * 40)
+                docker.assert_not_called()
+                self.assertFalse((self.directory / "bad").exists())
+
     def test_missing_platform_release_and_extra_image_roles_fail_before_docker_or_output(self):
         with patch.object(packager.subprocess, "check_output") as docker:
             with self.assertRaisesRegex(ValueError, "platform-release"):
@@ -283,7 +300,9 @@ class MarketingStarterInitializationTest(unittest.TestCase):
         (self.starter / "models").mkdir()
         for profile in ("gemini", "ollama"):
             shutil.copyfile(STARTER / f"models/{profile}.env.example", self.starter / f"models/{profile}.env.example")
-        shutil.copyfile(STARTER / "input.schema.json", self.starter / "input.schema.json")
+        for name in ("input.schema.json", "customers.py", "customers.json"):
+            shutil.copyfile(STARTER / name, self.starter / name)
+        shutil.copyfile(STARTER / "sample-configuration.json", self.starter / "scenario.json")
         (self.starter / "starter-config.json").write_text(json.dumps({"schemaVersion": "astraform.marketing-starter.configuration.v1", "scenario": "scheduled", "domainId": "marketing-ops", "domainPort": 8090, "agencyPort": 8091}))
         self.images = {key: "astraform-test/" + key + ":local" for key in ("domain", "agency", "tools")}
         (self.starter / "image-lock.json").write_text(json.dumps(self.images))
@@ -295,6 +314,17 @@ class MarketingStarterInitializationTest(unittest.TestCase):
         self.original = "# Existing private settings\nexisting.setting=preserved\n"
         self.runtime.write_text(self.original)
         self.enterContext(patch.object(initializer, "ROOT", self.starter))
+
+    def test_invalid_last_customer_does_not_change_either_installation(self):
+        roster = self.starter / "customers.json"
+        people = json.loads(roster.read_text())
+        del people["taylor"]["goal"]
+        roster.write_text(json.dumps(people))
+        with self.assertRaisesRegex(ValueError, "taylor"):
+            initializer.initialize(self.platform, "ollama")
+        self.assertEqual(self.original, self.runtime.read_text())
+        self.assertFalse((self.starter / "private").exists())
+        self.assertFalse((self.starter / ".env").exists())
 
     def test_token_matches_partner_and_runtime_private_configuration_and_existing_inode_is_preserved(self):
         with (self.platform / ".env").open("a") as settings:
