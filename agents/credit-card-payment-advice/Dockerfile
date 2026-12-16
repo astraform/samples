@@ -35,7 +35,8 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
 
 COPY --chmod=0644 agents/credit-card-payment-advice/app.py ./
 COPY --chmod=0644 agents/credit-card-payment-advice/input.schema.json agents/credit-card-payment-advice/bank-backend.input.schema.json agents/credit-card-payment-advice/output.schema.json ./
-COPY --chmod=0644 starters/credit-card-payment-advice/run-customer.py starters/credit-card-payment-advice/customer-run-evidence.py starters/credit-card-payment-advice/scenario.json ./
+COPY --chmod=0644 starters/credit-card-payment-advice/run-customer.py starters/credit-card-payment-advice/customer-run-evidence.py \
+    starters/credit-card-payment-advice/customers.py starters/credit-card-payment-advice/scenario.json ./
 
 COPY --chmod=0644 agents/credit-card-payment-advice/LICENSE agents/credit-card-payment-advice/NOTICE /usr/share/licenses/astraform-banking-advice/
 

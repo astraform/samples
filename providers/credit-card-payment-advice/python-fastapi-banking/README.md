@@ -1,8 +1,8 @@
 # Credit card payment advice — FastAPI provider
 
 The [payment starter](../../../starters/credit-card-payment-advice/README.md)
-can use this provider to answer Avery’s question about an issued
-credit card statement. To select Python, run the build from the directory
+can use this provider to answer [customers’ questions](../../../starters/credit-card-payment-advice/customers.json)
+about an issued credit card statement. To select Python, run the build from the directory
 containing `starters/`, `agents/` and `providers/`.
 
 ```sh

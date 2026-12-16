@@ -1,6 +1,6 @@
 # Credit card payment advice agent
 
-Avery wants to know what a personal payment budget covers. This agent
+Each customer wants to understand what a personal budget covers. This agent
 reads an issued statement from the
 [Spring Boot provider](../../providers/credit-card-payment-advice/java-spring-banking/README.md)
 or [FastAPI provider](../../providers/credit-card-payment-advice/python-fastapi-banking/README.md).
@@ -10,6 +10,9 @@ the closing debt. It cannot process a payment.
 Start with the [scenario guide](../../starters/credit-card-payment-advice/README.md)
 to build the complete example. The agent, [launcher](../../starters/credit-card-payment-advice/run-customer.py)
 and bank live under three directories with the same scenario name.
+Set [customer personas and goals](../../starters/credit-card-payment-advice/customers.json)
+before setup and [compare responses](../../starters/credit-card-payment-advice/README.md#compare-customers)
+against the same issued statement. Each customer has a separate account context.
 
 ## How advice works
 

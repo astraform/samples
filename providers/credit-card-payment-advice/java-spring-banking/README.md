@@ -1,6 +1,7 @@
 # Credit card payment advice — Spring Boot provider
 
-Avery has AUD 100 to put toward an issued credit card statement. The
+Each [customer](../../../starters/credit-card-payment-advice/customers.json)
+has AUD 100 to put toward an issued credit card statement. The
 [payment starter](../../../starters/credit-card-payment-advice/README.md)
 uses this provider by default. Follow that guide to run the full example
 with [Platform v0.5.2](https://github.com/astraform/releases/releases/tag/v0.5.2).
