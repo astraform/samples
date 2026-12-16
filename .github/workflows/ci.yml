@@ -84,13 +84,13 @@ jobs:
             scripts/ci-maven.sh
             providers/credit-card-payment-advice/java-spring-banking/pom.xml
             providers/monthly-statement-review/java-spring-banking/pom.xml
-            starter-java-spring/pom.xml
+            templates/domain-provider/pom.xml
       - name: Verify payment bank
         run: bash scripts/ci-maven.sh providers/credit-card-payment-advice/java-spring-banking samples-java-spring-banking
       - name: Verify monthly statement provider
         run: bash scripts/ci-maven.sh providers/monthly-statement-review/java-spring-banking samples-monthly-statement-review-bank
-      - name: Verify standalone Java provider starter
-        run: bash scripts/ci-maven.sh starter-java-spring
+      - name: Verify standalone Java provider template
+        run: bash scripts/ci-maven.sh templates/domain-provider
       - name: Save verified application JARs
         id: jars
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
