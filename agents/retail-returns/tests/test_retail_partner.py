@@ -1,8 +1,11 @@
+import asyncio
+from contextlib import closing
 import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -22,6 +25,7 @@ TOKEN = "cafeface" * 8
 class RetailPartnerTest(unittest.TestCase):
     def setUp(self):
         self.requests = []
+        self.decisions = []
         self.status = 200
         self.advice = {"eligible": True, "nextStep": "START_RETURN", "answer": "  Start from your order.  "}
         self.choice = {"message": {"role": "assistant", "content": json.dumps(self.advice)},
@@ -35,7 +39,10 @@ class RetailPartnerTest(unittest.TestCase):
                 self.send_response(test.status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps({"choices": [test.choice]}).encode())
+                choice = test.choice
+                if test.decisions:
+                    choice = {"finish_reason": "stop", "message": {"content": json.dumps(test.decisions.pop(0))}}
+                self.wfile.write(json.dumps({"choices": [choice]}).encode())
 
             def log_message(self, *_args):
                 pass
@@ -158,6 +165,218 @@ class RetailPartnerTest(unittest.TestCase):
             self.assertIn("429", reply["error"]["message"])
             self.assertNotIn("private upstream error", json.dumps(reply))
         self.assertEqual(8, len(self.requests))
+
+    def case_shop(self):
+        self.database = self.order.with_name("returns.sqlite3")
+        os.environ["RETAIL_CASE_DB"] = str(self.database)
+        return TestClient(retailer.create_app())
+
+    def contact(self, client, run, method, intent, event=None):
+        self.facts.update(contactMethod=method, intent=intent)
+        response = self.send(client, runId=run, eventId=event or str(uuid4()))
+        return json.loads(response["result"]["message"]["parts"][0]["text"])
+
+    def decide(self, *actions):
+        self.decisions.extend({"action": action, "answer": f"Shop chose {action}."} for action in actions)
+
+    def record(self, index):
+        messages = self.requests[index][2]["messages"]
+        return json.loads(messages[0]["content"].splitlines()[-1])
+
+    def rows(self, query):
+        with closing(sqlite3.connect(self.database)) as db:
+            return db.execute(query).fetchall()
+
+    def test_customer_choice_does_not_bypass_the_ai_or_create_a_case_by_itself(self):
+        run = str(uuid4())
+        self.facts.update(registered=True, ticket="private-ticket", customerName="private-customer",
+                          toolResult="private-result", history=["private-history"])
+        self.decisions = [{"action": "ANSWER", "answer": "Already registered!"}] * 3
+        with self.case_shop() as client:
+            self.assertFalse(client.get("/health").json()["readOnly"])
+            for method, intent in (("CHAT", "REGISTER"), ("CALL_STORE", "REGISTER"), ("CALL_STORE", "REQUEST_STAFF")):
+                reply = self.contact(client, run, method, intent)
+                self.assertEqual({"schemaVersion": "support.return-case.v1", "orderId": "order-1001",
+                                  "contactMethod": method, "intent": intent, "action": "ANSWER",
+                                  "toolResult": "NOT_ATTEMPTED", "registered": False,
+                                  "reference": None, "ticket": None, "answer": reply["answer"]}, reply)
+                self.assertIn("Already registered!", reply["answer"])
+                self.assertEqual((method, intent), (self.record(-1)["contactMethod"], self.record(-1)["intent"]))
+        self.assertEqual(3, len(self.requests))
+        for _, _, body in self.requests:
+            self.assertNotIn("private-", json.dumps(body))
+            self.assertNotIn(run, json.dumps(body))
+            self.assertNotIn("Already registered!", json.dumps(body))
+        self.assertFalse(self.rows("SELECT * FROM registrations"))
+        self.assertFalse(self.rows("SELECT * FROM tickets"))
+
+    def test_registration_requires_authorisation_and_survives_restart_and_replay(self):
+        run, event = str(uuid4()), str(uuid4())
+        self.decide("REGISTER", "REGISTER", "REGISTER", "REGISTER", "REGISTER", "ANSWER")
+        with self.case_shop() as client:
+            for intent in ("ASK", "REQUEST_STAFF"):
+                denied = self.contact(client, run, "CHAT", intent)
+                self.assertEqual("NOT_AUTHORISED", denied["toolResult"])
+                self.assertFalse(denied["registered"])
+            self.question = "Please register my return today."
+            saved = self.contact(client, run, "CALL_STORE", "REGISTER", event)
+            self.assertEqual("REGISTERED", saved["toolResult"])
+            self.assertTrue(saved["registered"])
+            self.assertEqual("RET-" + run, saved["reference"])
+            self.assertIn(saved["reference"], saved["answer"])
+            self.assertIn("Shop chose REGISTER.", saved["answer"])
+        with self.case_shop() as client:
+            self.assertEqual(saved, self.contact(client, run, "CALL_STORE", "REGISTER", event))
+            self.question = "Different question."
+            self.assertEqual(-32602, self.send(client, runId=run, eventId=event)["error"]["code"])
+            repeat = self.contact(client, run, "CHAT", "REGISTER")
+            self.assertEqual("ALREADY_REGISTERED", repeat["toolResult"])
+            denied = self.contact(client, run, "CALL_STORE", "ASK")
+            self.assertEqual("NOT_AUTHORISED", denied["toolResult"])
+            self.assertEqual(saved["reference"], denied["reference"])
+            other = self.contact(client, str(uuid4()), "CHAT", "ASK", event)
+            self.assertFalse(other["registered"])
+            self.assertFalse(self.record(-1)["history"])
+        self.assertEqual(6, len(self.requests))
+        self.assertEqual([(run, event, "order-1001", saved["reference"])],
+                         self.rows("SELECT run_id,event_id,order_id,reference FROM registrations"))
+        self.assertEqual(6, len(self.rows("SELECT * FROM contacts WHERE reply IS NOT NULL")))
+
+    def test_escalation_creates_one_durable_ticket_without_promising_a_human_response(self):
+        run, event = str(uuid4()), str(uuid4())
+        self.decide("ESCALATE", "ESCALATE", "REGISTER", "ANSWER")
+        with self.case_shop() as client:
+            queued = self.contact(client, run, "CALL_STORE", "REQUEST_STAFF", event)
+            self.assertFalse(queued["registered"])
+            self.assertEqual("NOT_ATTEMPTED", queued["toolResult"])
+            self.assertEqual("CASE-" + run, queued["ticket"])
+            self.assertIn(queued["ticket"], queued["answer"])
+            self.assertEqual(queued, self.contact(client, run, "CALL_STORE", "REQUEST_STAFF", event))
+        with self.case_shop() as client:
+            second = self.contact(client, run, "CHAT", "ASK")
+            self.assertEqual(queued["ticket"], second["ticket"])
+            self.assertTrue(self.record(-1)["ticketOpen"])
+            self.assertTrue(self.contact(client, run, "CHAT", "REGISTER")["registered"])
+            self.question = "Can you confirm " + queued["ticket"] + "?"
+            check = self.contact(client, run, "CALL_STORE", "ASK")
+            self.assertEqual(queued["ticket"], check["ticket"])
+            self.assertEqual("RET-" + run, check["reference"])
+            self.assertNotIn(run, json.dumps(self.requests[-1][2]))
+        self.assertEqual(4, len(self.requests))
+        (record,) = self.rows("SELECT run_id,event_id,ticket,context FROM tickets")
+        self.assertEqual((run, event, queued["ticket"]), record[:3])
+        self.assertEqual("REQUEST_STAFF", json.loads(record[3])["intent"])
+
+    def test_ticket_context_preserves_the_request_without_forwarding_credentials_or_identifiers(self):
+        run = str(uuid4())
+        self.question = f"Please review RET-{run} and CASE-{run.upper()}. {TOKEN} fixture-secret"
+        self.facts.update(privateNote="private-note", customerName="private-person")
+        self.decide("ESCALATE")
+        with patch.dict(os.environ, RETAIL_LLM_AUTH_TYPE="bearer", RETAIL_LLM_API_KEY="fixture-secret"), \
+                self.case_shop() as client:
+            self.contact(client, run, "CALL_STORE", "REQUEST_STAFF")
+        ((context,),) = self.rows("SELECT context FROM tickets")
+        body = self.requests[0][2]
+        request = json.loads(context)["customerRequest"]
+        self.assertEqual(body["messages"][1]["content"], request)
+        self.assertIn("Please review", request)
+        for private in (run, run.upper(), TOKEN, "fixture-secret", "private-note", "private-person"):
+            self.assertNotIn(private, context + json.dumps(body))
+
+    def test_slow_followup_obeys_the_shared_transport_budget_without_dispatching_again(self):
+        real_timeout = asyncio.timeout
+        budgets = []
+
+        def compressed_timeout(seconds):
+            budgets.append(seconds)
+            return real_timeout(0.05 if 0 < seconds < 900 else seconds)
+
+        async def model(_self, _question, _today, *, case):
+            if "toolResult" in case:
+                await asyncio.sleep(1)
+                return {"action": "ESCALATE", "answer": "Queued."}
+            return {"action": "REGISTER", "answer": "Checking."}
+
+        self.facts.update(contactMethod="CALL_STORE", intent="REGISTER")
+        ids = {"runId": str(uuid4()), "eventId": str(uuid4())}
+        with patch.dict(os.environ, RETAIL_LLM_TIMEOUT_SECONDS="900", RETAIL_RETURN_TOOL="manual-review"), \
+                patch.object(retailer.Retailer, "advise", model), self.case_shop() as client, \
+                patch.object(retailer, "asyncio", wraps=asyncio) as runtime:
+            runtime.timeout.side_effect = compressed_timeout
+            self.assertEqual(-32603, self.send(client, **ids)["error"]["code"])
+            self.assertEqual(-32603, self.send(client, **ids)["error"]["code"])
+        self.assertEqual(1, len(budgets))
+        self.assertFalse(self.rows("SELECT * FROM tickets"))
+
+    def test_blocked_registration_gives_ai_one_observed_tool_result_before_answer_or_ticket(self):
+        for mode, tool, choice in (("unavailable", "UNAVAILABLE", "ANSWER"),
+                                   ("manual-review", "MANUAL_REVIEW", "ESCALATE")):
+            run, event = str(uuid4()), str(uuid4())
+            self.decide("REGISTER", choice)
+            with patch.dict(os.environ, RETAIL_RETURN_TOOL=mode), self.case_shop() as client:
+                first = len(self.requests)
+                reply = self.contact(client, run, "CHAT", "REGISTER", event)
+                self.assertEqual(reply, self.contact(client, run, "CHAT", "REGISTER", event))
+            self.assertEqual(first + 2, len(self.requests))
+            self.assertNotIn(mode, json.dumps(self.requests[first][2]))
+            self.assertNotIn("toolResult", self.record(first))
+            self.assertEqual({**self.record(first), "toolResult": tool}, self.record(first + 1))
+            self.assertEqual(choice, reply["action"])
+            self.assertEqual(tool, reply["toolResult"])
+            self.assertFalse(reply["registered"])
+            self.assertIsNone(reply["reference"])
+            self.assertIn(f"Shop chose {choice}.", reply["answer"])
+            self.assertIn(tool, reply["answer"])
+            self.assertEqual("CASE-" + run if choice == "ESCALATE" else None, reply["ticket"])
+        self.assertFalse(self.rows("SELECT * FROM registrations"))
+        ((context,),) = self.rows("SELECT context FROM tickets")
+        self.assertEqual("MANUAL_REVIEW", json.loads(context)["toolResult"])
+
+    def test_invalid_decisions_cannot_forge_results_or_keep_retrying_a_failed_registration(self):
+        self.facts.update(contactMethod="CHAT", intent="REGISTER")
+        run = str(uuid4())
+        with patch.dict(os.environ, RETAIL_RETURN_TOOL="unavailable"), self.case_shop() as client:
+            for invalid in ({"action": "ANSWER", "registered": True}, {"action": "STORE_EMPLOYEE"},
+                            {"action": "ESCALATE", "ticket": "fake"}, {"action": "REGISTER", "answer": ""}, {}):
+                self.decisions.append({"answer": "Done", **invalid})
+                self.assertEqual(-32603, self.send(client, runId=run, eventId=str(uuid4()))["error"]["code"])
+            self.decide("REGISTER", "REGISTER")
+            event = str(uuid4())
+            for _ in range(2):
+                self.assertEqual(-32603, self.send(client, runId=run, eventId=event)["error"]["code"])
+        self.assertEqual(7, len(self.requests))
+        self.assertFalse(self.rows("SELECT * FROM tickets"))
+        self.assertFalse(self.rows("SELECT * FROM registrations"))
+        self.assertFalse(self.rows("SELECT * FROM contacts WHERE reply IS NOT NULL"))
+
+    def test_history_is_bounded_to_confirmed_contacts_in_this_run(self):
+        run = str(uuid4())
+        self.decide("REGISTER", *["ANSWER"] * 6)
+        with self.case_shop() as client:
+            self.contact(client, run, "CHAT", "REGISTER")
+            for _ in range(6):
+                self.contact(client, run, "CALL_STORE", "ASK")
+        record = self.record(-1)
+        self.assertEqual(6, record["priorContacts"])
+        self.assertTrue(record["registered"])
+        self.assertEqual([{"contactMethod": "CALL_STORE", "intent": "ASK", "action": "ANSWER",
+                           "registered": True, "ticketOpen": False, "toolResult": "NOT_ATTEMPTED"}] * 5,
+                         record["history"])
+
+    def test_invalid_case_contacts_fail_before_model_or_business_action(self):
+        ids = {"runId": str(uuid4()), "eventId": str(uuid4())}
+        with self.case_shop() as client:
+            self.assertEqual(-32602, self.send(client, **ids)["error"]["code"])
+            self.facts.update(contactMethod="CALL_STORE", intent="REGISTER")
+            for bad in ({"runId": None}, {"eventId": ""}, {"eventId": "X"}, {"logicalTimeEpochMs": 1791590400000}):
+                self.assertEqual(-32602, self.send(client, **{**ids, **bad})["error"]["code"])
+            for method, intent in (("REQUEST_STAFF", "ASK"), ("CHAT", "REFUND"), ([], "ASK")):
+                self.facts.update(contactMethod=method, intent=intent)
+                self.assertEqual(-32602, self.send(client, **ids)["error"]["code"])
+        self.assertFalse(self.requests)
+        self.assertFalse(self.rows("SELECT * FROM contacts"))
+        with patch.dict(os.environ, RETAIL_RETURN_TOOL="other"), self.assertRaises(ValueError):
+            retailer.create_app()
 
     def test_invalid_settings_fail_at_startup(self):
         for settings in ({"RETAIL_AGENT_TOKEN": ""}, {"RETAIL_AGENT_TOKEN": "g" * 64},
