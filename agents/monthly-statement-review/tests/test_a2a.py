@@ -13,14 +13,14 @@ from starlette.testclient import TestClient
 from app import INPUT_SCHEMA, create_app
 
 
-def send_message(client, facts, *, wrapped=False):
+def send_message(client, facts, *, wrapped=False, message_id=None):
     if wrapped:
         facts = {"schemaVersion": "astraform.isolated-event-a2a-invocation.v1",
                  "request": {"schemaVersion": "astraform.agent-event-request.v1", "facts": facts}}
     return client.post("/a2a", headers={"A2A-Version": "1.0"}, json={
         "jsonrpc": "2.0", "id": str(uuid4()), "method": "SendMessage",
         "params": {
-            "message": {"role": "ROLE_USER", "messageId": str(uuid4()), "contextId": "statement-advice",
+            "message": {"role": "ROLE_USER", "messageId": message_id or str(uuid4()), "contextId": "statement-advice",
                         "parts": [{"text": json.dumps(facts), "mediaType": "text/plain"}]},
             "configuration": {"acceptedOutputModes": ["text"], "returnImmediately": False},
         },
@@ -79,6 +79,7 @@ def start_model_fixture(owner):
         "BANKING_LLM_REASONING_EFFORT": "",
         "BANKING_LLM_TEMPERATURE": "0",
         "BANKING_LLM_DIAGNOSTICS": "false",
+        "BANKING_SIMULATED_REPAYMENTS": "false",
     }
     environment = patch.dict(os.environ, owner.model_env)
     environment.start()
@@ -101,10 +102,22 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.requests = []
         requests = self.requests
         self.extra_statements = []
+        self.posts = []
+        self.receipt = {"status": "POSTED", "amount": "400", "statementPeriod": "2026-01"}
+        self.payment_status = 200
         self.response_transform = None
         owner = self
 
         class BankHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                owner.posts.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                raw = json.dumps(owner.receipt).encode()
+                self.send_response(owner.payment_status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
             def do_GET(self):
                 requests.append(self.path)
                 subject = self.path.split("/")[-2]
@@ -162,6 +175,136 @@ class BankingBackendAdviceTest(unittest.TestCase):
                     create_app(backend_url=url)
         self.assertEqual([], self.requests)
         self.assertEqual([], self.model_requests)
+
+    def payment_client(self):
+        self.guard = {"contextId": "run-1", "resourceVersion": 1, "logicalTimeEpochMs": 1769904000000}
+        self.history = []
+        self.balance = "-1200"
+
+        def quarter(view):
+            view.update(repayments=self.history, version=self.guard["resourceVersion"],
+                        logicalTimeEpochMs=self.guard["logicalTimeEpochMs"])
+            view["accounts"] = [self.credit_card(accountId=view["accounts"][0]["accountId"], balance=self.balance)]
+            for statement in view["statements"]:
+                statement["closingAmount"] = "-1200"
+
+        self.response_transform = quarter
+        with patch.dict(os.environ, {"BANKING_SIMULATED_REPAYMENTS": "true"}):
+            return TestClient(create_app(backend_url=self.backend_url))
+
+    def payment_request(self, message, subject="customer-a"):
+        facts = self.facts(subject)
+        facts.update(customerMessage=message, statementPeriod="2026-01")
+        facts["astraformCustomerContexts"][0]["readContext"] = dict(self.guard)
+        return facts
+
+    def instruction(self, client, action, message, *, amount=400, subject="customer-a", message_id=None):
+        self.model_response = completion(json.dumps({"action": action, "message": "", "amountAUD": amount}))
+        rpc = send_message(client, self.payment_request(message, subject), wrapped=True, message_id=message_id)
+        return json.loads(rpc["result"]["message"]["parts"][0]["text"])
+
+    def test_only_confirmed_credit_posts_and_a2a_retries_do_not_repeat_it(self):
+        with self.payment_client() as client:
+            self.assertFalse(client.get("/health").json()["readOnly"])
+            proposal = self.instruction(client, "QUOTE", "Please pay AUD 400 now.")
+            self.assertEqual({"amount": "400", "statementPeriod": "2026-01"}, proposal["proposal"])
+            self.assertTrue(proposal["readOnly"])
+            self.assertEqual([], self.posts)
+            self.assertIsNone(self.model_evidence()["pendingQuote"])
+            self.assertNotIn("You are read-only", self.model_requests[-1]["body"]["messages"][0]["content"])
+            confirmation = "I confirm payment of AUD 400 for 2026-01."
+            self.assertIn(confirmation, proposal["message"])
+            message_id = str(uuid4())
+            posted = self.instruction(client, "POST", confirmation, message_id=message_id)
+            self.assertEqual(proposal["proposal"], self.model_evidence()["pendingQuote"])
+            self.assertEqual("banking.repayment.response.v1", posted["schemaVersion"])
+            self.assertEqual("repayment_posted", posted["decision"])
+            self.assertEqual(self.receipt, posted["receipt"])
+            self.assertFalse(posted["readOnly"])
+            self.assertEqual(posted, self.instruction(client, "POST", confirmation, message_id=message_id))
+            self.assertEqual(2, len(self.model_requests))
+            self.assertIn("error", send_message(client, self.payment_request("Changed"), message_id=message_id))
+            self.history.append(self.receipt)
+            self.balance = "-800"
+            self.assertNotIn("proposal", self.instruction(client, "QUOTE", "Pay AUD 400 again."))
+            self.assertEqual([self.receipt], self.model_evidence()["postedCredits"])
+            self.assertEqual("800", self.model_evidence()["accountInterpretations"][0]["currentAmountOwed"])
+            self.assertEqual([("/api/banking/v1/contexts/bank-trial/customers/customer-a/repayments",
+                               {**proposal["proposal"], "readContext": self.guard})], self.posts)
+
+    def test_model_cannot_authorize_unquoted_declined_or_ambiguous_payments(self):
+        with self.payment_client() as client:
+            confirmation = "I confirm payment of AUD 400 for 2026-01."
+            self.assertTrue(self.instruction(client, "POST", confirmation)["readOnly"])
+            for text in ("Yes", "What's my minimum?", "No", "I confirm payment of AUD 300 for 2026-01.",
+                         "I confirm payment of AUD 400 for 2026-02.", confirmation + " Wait, don't pay!"):
+                with self.subTest(text=text):
+                    self.instruction(client, "QUOTE", "Pay AUD 400.")
+                    self.assertTrue(self.instruction(client, "POST", text)["readOnly"])
+                    self.assertTrue(self.instruction(client, "POST", confirmation)["readOnly"])
+            self.instruction(client, "QUOTE", "Pay AUD 400.")
+            self.assertTrue(self.instruction(client, "POST", confirmation, amount=300)["readOnly"])
+            self.assertEqual([], self.posts)
+
+    def test_proposal_is_scoped_to_customer_guard_and_available_debt(self):
+        with self.payment_client() as client:
+            confirmation = "I confirm payment of AUD 400 for 2026-01."
+            self.instruction(client, "QUOTE", "Pay AUD 400.")
+            self.assertTrue(self.instruction(client, "POST", confirmation, subject="customer-b")["readOnly"])
+            self.assertIsNone(self.model_evidence()["pendingQuote"])
+            for field in ("logicalTimeEpochMs", "resourceVersion", "contextId"):
+                self.instruction(client, "QUOTE", "Pay AUD 400.")
+                self.guard[field] += "b" if field == "contextId" else 1
+                self.assertTrue(self.instruction(client, "POST", confirmation)["readOnly"])
+                self.assertIsNone(self.model_evidence()["pendingQuote"])
+            self.balance = "-350"
+            self.assertNotIn("proposal", self.instruction(client, "QUOTE", "Pay AUD 400."))
+            self.balance = "-1500"
+            self.assertNotIn("proposal", self.instruction(client, "QUOTE", "Pay AUD 1300.", amount=1300))
+            self.guard["logicalTimeEpochMs"] = 1772323200000  # March 1, outside January's payment window.
+            self.assertNotIn("proposal", self.instruction(client, "QUOTE", "Pay AUD 400."))
+            self.assertEqual([], self.posts)
+
+    def test_confirmation_needs_matching_backend_receipt(self):
+        with self.payment_client() as client:
+            for status, amount in ((409, "400"), (200, "350")):
+                self.payment_status = status
+                self.receipt["amount"] = amount
+                self.instruction(client, "QUOTE", "Pay AUD 400.")
+                self.model_response = completion(json.dumps({"action": "POST", "amountAUD": 400, "message": ""}))
+                facts = self.payment_request("I confirm payment of AUD 400 for 2026-01.")
+                self.assertEqual(-32603, send_message(client, facts)["error"]["code"])
+            self.assertEqual(2, len(self.posts))
+
+    def test_advice_remains_verbatim_and_dates_checked_in_repayment_mode(self):
+        with self.payment_client() as client:
+            facts = self.payment_request("What's my minimum?")
+            self.model_response = completion(json.dumps({"action": "ANSWER", "message": MODEL_TEXT}))
+            result = json.loads(send_message(client, facts)["result"]["message"]["parts"][0]["text"])
+            self.assertEqual(MODEL_TEXT, result["message"])
+            self.assertTrue(result["readOnly"])
+            for invalid in ({"action": "ANSWER", "message": BAD_DATE_PROSE},
+                            {"action": "QUOTE", "message": "", "amountAUD": True},
+                            {"action": "POST", "message": "", "amountAUD": 4.25}):
+                self.model_response = completion(json.dumps(invalid))
+                self.assertIn("error", send_message(client, facts))
+            self.history.append({**self.receipt, "status": "FAILED"})
+            self.assertIn("error", send_message(client, facts))
+            self.assertEqual(4, len(self.model_requests))
+            self.assertEqual([], self.posts)
+
+    def test_agent_and_guarded_bank_must_both_opt_in_to_simulated_payments(self):
+        with self.payment_client() as client:
+            facts = self.payment_request("Pay AUD 400.")
+            for service, request in ((self.client, facts), (client, self.facts("customer-a")), (client, facts)):
+                if service is client and request is facts:
+                    self.response_transform = None  # Ordinary account without repayment support.
+                result = json.loads(send_message(service, request)["result"]["message"]["parts"][0]["text"])
+                self.assertTrue(result["readOnly"])
+                self.assertNotIn("response_format", self.model_requests[-1]["body"])
+                self.assertIn("You are read-only", self.model_requests[-1]["body"]["messages"][0]["content"])
+                self.assertNotIn("pendingQuote", self.model_evidence())
+            self.assertEqual([], self.posts)
 
     def test_health_reflects_backend_and_model_configuration(self):
         with patch.dict(os.environ, {"BANKING_BACKEND_URL": self.backend_url}):

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Banking statement advice response v1",
+  "title": "Bank statement advice or simulated repayment receipt",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -8,40 +8,67 @@
     "decision",
     "readOnly",
     "message",
-    "missingFields",
-    "statement",
     "bankingContext"
   ],
+  "$defs": {
+    "period": {
+      "enum": ["2026-01", "2026-02"]
+    },
+    "amount": {
+      "description": "A positive whole AUD amount.",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,3}$"
+    }
+  },
   "properties": {
     "schemaVersion": {
-      "type": "string",
-      "const": "banking.statement-advice.response.v1"
+      "enum": ["banking.statement-advice.response.v1", "banking.repayment.response.v1"]
     },
     "decision": {
       "type": "string",
       "enum": [
         "need_information",
         "payment_due",
-        "no_payment_due"
+        "no_payment_due",
+        "repayment_posted"
       ],
-      "description": "Classification derived from source statement availability and minimum payment, not a model-authored decision or an answer-quality assessment."
+      "description": "Classification of the issued statement or a verified bank posting. Review the explanation separately."
     },
     "readOnly": {
-      "type": "boolean",
-      "const": true
+      "type": "boolean"
     },
     "message": {
       "type": "string",
       "minLength": 1,
       "maxLength": 4096,
-      "description": "Actual model-authored answer to the customer question using the selected bank records, returned without prose repair. A successful receipt does not prove the answer is factually correct."
+      "description": "The model's advice, the bank's confirmation request, a declined instruction or a verified receipt message."
+    },
+    "proposal": {
+      "type": "object",
+      "description": "A proposed simulated payment requiring a separate confirmation. No credit has been posted.",
+      "additionalProperties": false,
+      "required": ["statementPeriod", "amount"],
+      "properties": {
+        "statementPeriod": {"$ref": "#/$defs/period"},
+        "amount": {"$ref": "#/$defs/amount"}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["statementPeriod", "amount", "status"],
+      "properties": {
+        "statementPeriod": {"$ref": "#/$defs/period"},
+        "amount": {"$ref": "#/$defs/amount"},
+        "status": {"const": "POSTED"}
+      }
     },
     "statementPeriod": {
       "type": "string",
       "minLength": 7,
       "maxLength": 7,
       "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])$",
-      "description": "The requested closing month, echoed only for a bank-backed period selection. A returned statement must have statementEndDate in this month. need_information with an empty statement means no issued statement for the requested month was returned by the guarded bank lookup; it does not establish that the month is in the future."
+      "description": "The requested closing month, or the closing month credited by a repayment receipt. A returned statement must have statementEndDate in this month. An empty statement means the lookup did not return an issued statement for that selection."
     },
     "missingFields": {
       "type": "array",
@@ -151,6 +178,29 @@
   },
   "allOf": [
     {
+      "if": {"properties": {"schemaVersion": {"const": "banking.repayment.response.v1"}}},
+      "then": {
+        "required": ["receipt", "statementPeriod"],
+        "properties": {
+          "readOnly": {"const": false},
+          "decision": {"const": "repayment_posted"},
+          "statementPeriod": {"$ref": "#/$defs/period"},
+          "statement": false,
+          "missingFields": false,
+          "presentation": false,
+          "proposal": false
+        }
+      },
+      "else": {
+        "required": ["statement", "missingFields"],
+        "properties": {
+          "readOnly": {"const": true},
+          "decision": {"not": {"const": "repayment_posted"}},
+          "receipt": false
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "decision": {
@@ -160,6 +210,7 @@
       },
       "then": {
         "properties": {
+          "proposal": false,
           "missingFields": {
             "minItems": 1
           }

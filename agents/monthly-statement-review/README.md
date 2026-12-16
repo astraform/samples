@@ -1,21 +1,20 @@
 # Monthly statement review agent
 
-Avery asks for help with three monthly credit card statements as the
-[bank](../../providers/monthly-statement-review/java-spring-banking/README.md)
-issues them. This agent explains one selected statement at a time. It
-cannot issue a statement, move the clock or process a payment.
+Astraform simulates the customer. This agent plays the partner bank. It
+answers questions using the [bank's records](../../providers/monthly-statement-review/java-spring-banking/README.md)
+and can ask the bank to post a confirmed fictional repayment. The customer
+decides whether to contact the bank, confirm a proposal or do nothing.
 
 Start with the [scenario guide](../../starters/monthly-statement-review/README.md)
 to build the complete example. The agent, [launcher](../../starters/monthly-statement-review/run-customer.py)
 and bank live under three directories with the same scenario name.
 
 The [default scenario](../../starters/monthly-statement-review/scenario.json)
-asks about three statements. To focus on the upcoming statement and the
-customer's credit limit, use the
+offers five customer profiles and optional check-ins during a quarter.
+To focus on one upcoming statement and the customer's credit limit, use the
 [alternate configuration](../../starters/monthly-statement-review/sample-configuration.json)
 in place of `scenario.json` in a fresh source copy before building. This
-variant permits earlier completion. Check both the bank reply and the
-customer's account lookup in the exported evidence.
+variant keeps the account read-only and permits earlier completion.
 
 ## How advice works
 
@@ -44,11 +43,41 @@ in the simulation. The bank checks the context, resource version and logical
 time. The agent rejects mismatches so a later statement cannot silently
 replace the one available at the time of the question.
 
-The agent calls a configured model for its answer. In the
-[response](output.schema.json), `message` contains that final text while
+For advice, the agent asks the configured model to answer the customer.
+In the [response](output.schema.json), `message` contains the model's text while
 `statement`, `bankingContext` and `decision` reflect the retrieved records.
 A `payment_due` decision describes the statement. Evaluate the explanation
 separately by reading the customer's question and the actual answer.
+
+## How fictional repayments work
+
+The standalone agent defaults to read-only advice. The quarter starter sets
+`BANKING_SIMULATED_REPAYMENTS=true` on the advice service and seeds the
+account with `quarterActivity: true`. This mode requires a model that supports
+JSON object responses and a guarded bank lookup that returns a repayment
+history. Use synthetic data only. No real money moves.
+
+The bank model can answer the customer, propose an amount or request a
+posting. The partner agent calls the bank's repayment endpoint. The
+customer's account tool stays read-only. The demo bank trusts callers
+on its private network, so keep its API isolated from other clients.
+
+1. A proposed payment appears in `proposal` with an amount and closing
+   month. The message includes the exact sentence to use if the customer
+   wishes to confirm. The proposal leaves the account unchanged.
+2. The next message to the bank must explicitly confirm those terms in the
+   same customer context, at the same account version and simulated time.
+   A different answer, a restart or a change of context requires a fresh
+   proposal. Run a single agent process to retain pending proposals.
+3. A successful posting returns `banking.repayment.response.v1` with a
+   matching `receipt` and `status` of `POSTED`. If the receipt cannot be
+   verified, check the bank records before retrying.
+
+The bank allows one payment per January or February statement during the
+following calendar month. Use whole AUD up to the lesser of the issued debt
+and current debt. A payment changes the bank's current balance. The original
+statement still shows its issued minimum and due date. The customer's
+account tool shows the last published snapshot until the next statement close.
 
 ## Configure the service
 

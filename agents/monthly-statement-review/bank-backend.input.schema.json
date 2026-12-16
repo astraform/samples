@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Bank-backed statement advice request v1",
-  "description": "Read-only advice from partner-owned bank records. The customer supplies schemaVersion, customerMessage and optionally statementPeriod to select a closing month. Without statementPeriod, advice uses the latest issued statement; dates in customerMessage do not select a period. An unavailable requested month returns need_information, never a different month's statement. Astraform adds trusted customer references before dispatch. The agent rejects customer-supplied statement fields.",
+  "description": "Contact the bank about a credit card. Supply schemaVersion, customerMessage and optionally statementPeriod to select a closing month. Without statementPeriod the bank uses the latest issued statement. Dates in customerMessage do not select a period. An unavailable requested month returns need_information. Astraform adds trusted customer references before dispatch. The agent rejects customer-supplied statement fields.",
   "type": "object",
   "additionalProperties": false,
   "required": [

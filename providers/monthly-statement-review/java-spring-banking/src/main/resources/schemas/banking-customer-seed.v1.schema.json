@@ -5,6 +5,11 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "quarterActivity": {
+      "type": "boolean",
+      "default": false,
+      "description": "Enable the 2026 first-quarter card simulation with purchases and optional fictional repayments for one AUD credit card."
+    },
     "logicalTimeEpochMs": {
       "type": "integer",
       "minimum": 0,
@@ -113,6 +118,23 @@
           "statementEndDate",
           "dueDate"
         ]
+      }
+    }
+  },
+  "if": {
+    "required": ["quarterActivity"],
+    "properties": {"quarterActivity": {"const": true}}
+  },
+  "then": {
+    "properties": {
+      "accounts": {
+        "maxItems": 1,
+        "items": {
+          "properties": {
+            "productCode": {"pattern": "^CC"},
+            "currency": {"const": "AUD"}
+          }
+        }
       }
     }
   },

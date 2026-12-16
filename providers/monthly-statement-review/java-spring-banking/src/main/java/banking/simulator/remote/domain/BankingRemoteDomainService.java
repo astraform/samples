@@ -151,7 +151,7 @@ public class BankingRemoteDomainService implements RemoteDomainService {
                 throw new IllegalArgumentException("Reference window must match its authoritative customer, owner, versions and earliest logical boundary");
             }
             boolean due = previous.containsKey("nextDueEpochMs") && through == nativeLong(previous, "nextDueEpochMs");
-            var next = due ? resource.state().closeStatements(through) : resource.state();
+            var next = due ? accountRepository.closeStatements(resource, through) : resource.state();
             var events = next.events();
             var metadata = referenceMetadata((String) previous.get("contextId"), customer,
                     Math.addExact(nativeLong(previous, "stateVersion"), 1), Math.addExact(resource.version(), 1),

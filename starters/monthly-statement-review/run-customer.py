@@ -8,6 +8,7 @@ import re
 import sys
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -97,7 +98,52 @@ def _select_revision(request, definition, published):
                     "catalogDefinitionDigest": published["catalogDefinitionDigest"]})
 
 
-def launch(client, api, output, prepare_only=False):
+def configure_quarter(sample, profile, check_ins):
+    """Resolve the selected personality and two neutral decision opportunities before seeding."""
+    if "customerProfiles" not in sample:
+        if profile is not None or check_ins is not None:
+            raise ValueError("--profile and --check-ins require the quarterly scenario")
+        return
+    profiles = sample.pop("customerProfiles")
+    default = sample.pop("defaultProfile", None)
+    selected = profile if profile is not None else default
+    if not isinstance(profiles, dict) or not isinstance(selected, str) or selected not in profiles:
+        raise ValueError("Select a customer in scenario.json customerProfiles")
+    person = profiles[selected]
+    if not isinstance(person, dict) or any(not isinstance(person.get(key), str) or not person[key].strip()
+                                          for key in ("name", "tone", "outlook", "goal")):
+        raise ValueError("Each customer needs a name, tone, outlook and goal")
+    sample["profile"] = selected
+    catalog = sample["catalogDraftRequest"]
+    catalog["displayName"] = f"{person['name']} — {catalog['displayName']}"
+    draft = catalog["draft"]
+    draft["role"] = f"My name is {person['name']}. {draft['role']} {person['outlook']}"
+    # Keep the shared end-of-quarter goal at the index selected by completionPolicy.
+    draft["goals"].append(person["goal"])
+    launch = sample["launchRequestTemplate"]
+    launch["facts"]["customerName"] = person["name"]
+    launch.setdefault("initialAgentState", {}).setdefault("preferences", {})["tone"] = person["tone"]
+
+    if "decisionSchedule" in launch:
+        raise ValueError("Use checkInDaysBeforeDue instead of a second decisionSchedule")
+    days = sample.get("checkInDaysBeforeDue")
+    if check_ins is not None:
+        days = None if check_ins == "off" else int(check_ins)
+    if days is not None and (type(days) is not int or not 1 <= days <= 12):
+        raise ValueError("checkInDaysBeforeDue must be null or an integer from 1 to 12")
+    sample["checkInDaysBeforeDue"] = days
+    if days is not None:
+        # The two bills due within this quarter have deadlines exactly four weeks apart.
+        first = datetime(2026, 2, 14, tzinfo=timezone.utc) - timedelta(days=days)
+        launch["decisionSchedule"] = {
+            "scheduleId": "check-in",
+            "firstOccurrenceEpochMs": int(first.timestamp()) * 1000,
+            "intervalMs": 28 * 86_400_000,
+            "maxOccurrences": 2,
+        }
+
+
+def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=None):
     if prepare_only and output is None:
         raise ValueError("--prepare-only requires --output")
     directory = Path(__file__).resolve().parent
@@ -107,17 +153,23 @@ def launch(client, api, output, prepare_only=False):
     subject = os.environ.get("BANKING_SUBJECT_REF", "customer-a")
     sample_path = Path(os.environ.get("BANKING_SAMPLE_FILE", directory / "scenario.json"))
     sample = json.loads(sample_path.read_text())
+    configure_quarter(sample, profile, check_ins)
     template = sample["launchRequestTemplate"]
     if "domainId" in template:
         domain_id = template["domainId"]
         if type(domain_id) is not str or re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", domain_id) is None:
             raise ValueError("launch.domainId must be a lowercase domain identifier of 1 to 128 characters")
+    options = {key: template[key] for key in ("domainId", "decisionSchedule") if key in template}
+    if options:
         # Probe the real generated model before any bank, Catalog or Journey writes.
         probe = AgentJourneyLaunchRequest.from_dict({
             "requestId": str(uuid4()), "catalogAgentId": str(uuid4()),
             "catalogRevisionId": str(uuid4()), "catalogDefinitionDigest": "sha256:" + "0" * 64,
-            "instruction": "Validate declared domain identity", "domainId": domain_id})
-        if client.sanitize_for_serialization(probe).get("domainId") != domain_id:
+            "instruction": "Validate launch options", **options})
+        encoded = client.sanitize_for_serialization(probe)
+        if encoded.get("decisionSchedule") != options.get("decisionSchedule"):
+            raise ValueError("Use a compatible SDK that preserves decisionSchedule")
+        if encoded.get("domainId") != options.get("domainId"):
             raise ValueError(
                 "The selected Python SDK cannot preserve launch.domainId. "
                 "Install astraform-sdk==0.3.6 or a newer compatible release, "
@@ -261,6 +313,9 @@ def _submit_launch(client, api, output, launch_request):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", help="Customer in scenario.json (proactive, cautious, forgetful, financially-stressed or sceptical)")
+    parser.add_argument("--check-ins", choices=["off", *map(str, range(1, 13))], metavar="off|DAYS",
+                        help="Check in 1–12 days before each in-quarter deadline or turn off (default from scenario.json)")
     parser.add_argument("--output", type=Path, help="Save requests and evidence; use an empty directory for a new launch")
     parser.add_argument("--prepare-only", action="store_true",
                         help="Seed the bank and resolve SDK tool grants for a Java caller; do not create or launch a customer")
@@ -270,6 +325,8 @@ def main(argv=None):
                         help="Submit only the original unconfirmed launch from --output to the same installation")
     parser.add_argument("--timeout", type=float, default=8220, help="Maximum inspection/wait seconds (default: 8220)")
     args = parser.parse_args(argv)
+    if (args.profile is not None or args.check_ins is not None) and (args.inspect is not None or args.resume_launch):
+        parser.error("--profile and --check-ins apply only to a new customer")
     if args.prepare_only and (args.wait or args.inspect):
         parser.error("--prepare-only cannot be combined with --wait or --inspect")
     if args.resume_launch and (args.prepare_only or args.inspect is not None):
@@ -286,12 +343,14 @@ def main(argv=None):
             break
     with ApiClient(Configuration(host=api, retries=0)) as client:
         if args.prepare_only:
-            launch(client, api, args.output, prepare_only=True)
+            launch(client, api, args.output, prepare_only=True, profile=args.profile, check_ins=args.check_ins)
             return 0
         run_id = args.inspect
         if run_id is None:
-            submit = resume_launch if args.resume_launch else launch
-            accepted = submit(client, api, args.output)
+            if args.resume_launch:
+                accepted = resume_launch(client, api, args.output)
+            else:
+                accepted = launch(client, api, args.output, profile=args.profile, check_ins=args.check_ins)
             run_id = accepted["runId"] if args.wait else None
         if run_id is not None:
             try:

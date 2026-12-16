@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
     **{name: f"starters/monthly-statement-review/{name}" for name in (
-        "compose.yaml", "init.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
+        "compose.yaml", "init.py", "review.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
         "models/gemini.env.example", "models/ollama.env.example",
     )},
     "bank-backend.input.schema.json": "agents/monthly-statement-review/bank-backend.input.schema.json",
@@ -252,6 +252,8 @@ def package(version, images, output, local_verification=False, source_revision=N
         sdk_capabilities.append("completionPolicy.requireCustomerFinish")
     if domain_present:
         sdk_capabilities.append("domainId")
+    if selected.get("checkInDaysBeforeDue") is not None or "decisionSchedule" in launch:
+        sdk_capabilities.append("decisionSchedule")
     capabilities = ["retainedParticipationSupported", *sdk_capabilities]
     platform_release = declared_platform_release(local_verification, platform_release, capabilities)
     configuration = {
@@ -273,6 +275,8 @@ def package(version, images, output, local_verification=False, source_revision=N
     if domain_present:
         required_platform["domainId"] = configuration["domainId"]
     required_platform["retainedParticipationSupported"] = True
+    if "decisionSchedule" in sdk_capabilities:
+        required_platform["decisionSchedule"] = True
     if platform_release:
         required_platform["release"] = platform_release
     bundle_name = f"astraform-java-banking-monthly-starter-{version}"

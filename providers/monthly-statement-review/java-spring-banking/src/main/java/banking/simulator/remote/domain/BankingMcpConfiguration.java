@@ -55,7 +55,7 @@ public class BankingMcpConfiguration {
         }
         var tool = McpSchema.Tool.builder("get_customer_accounts", Map.of(
                         "type", "object", "properties", Map.of(), "additionalProperties", false))
-                .description("Read your own accounts and statements from the bank. No account or customer selectors are accepted; your configured customer context determines access.")
+                .description("Read your own statements and account snapshot at the last statement close or opening. Changes after that point appear at the next close. No account or customer selectors are accepted; your configured customer context determines access.")
                 .outputSchema(outputSchema)
                 .annotations(McpSchema.ToolAnnotations.builder().readOnlyHint(true).destructiveHint(false)
                         .idempotentHint(true).openWorldHint(false).build())

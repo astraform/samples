@@ -1,6 +1,8 @@
 """Save and inspect existing sample runs; this module never launches a customer."""
 
 import json
+from pathlib import Path
+import runpy
 import sys
 import time
 from urllib3.exceptions import HTTPError as TransportError
@@ -18,6 +20,26 @@ def save(directory, filename, value):
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def save_review(output, run):
+    plan = (run.get("metadata") or {}).get("coordinationPlan") or {}
+    if plan.get("participationPolicy") != "THROUGH_HORIZON":
+        return
+    # Load the adjacent standalone checker, including when invoked outside the starter directory.
+    checker = runpy.run_path(str(Path(__file__).with_name("review.py")))
+    try:
+        report = checker["review"](output / "evidence.zip", run["runId"])
+    except ValueError:
+        report = {"runId": run["runId"], "records": "INVALID_EVIDENCE"}
+    save(output, "review.json", report)
+    print(f"Quarter records  {report['records']}")
+    if "coverage" in report:
+        print(f"Customer {report['customer']} | Check-ins {len(report['checkIns'])} of {report['scheduled']}")
+        print("Bank coverage  " + " | ".join(f"{k} {v}" for k, v in report["coverage"].items()))
+        print("Read review.json for customer choices. Use review.py to check the bank's replies.")
+    else:
+        print("Cannot verify this export. Keep the original and inspect the same run again.")
 
 
 def read_api(operation, deadline, output, label):
@@ -89,6 +111,7 @@ def inspect_run(client, api, run_id, output, wait, timeout):
                     temporary.replace(output / "evidence.zip")
                     print("Saved evidence.zip and ledger.json (up to 100 entries per ledger category). "
                           "The complete export preserves the actual outcome, including failed goals.")
+                    save_review(output, run)
                     return 0
                 print("Run is terminal; evidence export is not ready yet. Inspect this same run again.")
             else:

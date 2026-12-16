@@ -35,7 +35,8 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
 
 COPY --chmod=0644 agents/monthly-statement-review/app.py ./
 COPY --chmod=0644 agents/monthly-statement-review/bank-backend.input.schema.json agents/monthly-statement-review/output.schema.json ./
-COPY --chmod=0644 starters/monthly-statement-review/run-customer.py starters/monthly-statement-review/customer-run-evidence.py starters/monthly-statement-review/scenario.json ./
+COPY --chmod=0644 starters/monthly-statement-review/run-customer.py starters/monthly-statement-review/customer-run-evidence.py \
+    starters/monthly-statement-review/review.py starters/monthly-statement-review/scenario.json ./
 
 COPY --chmod=0644 agents/monthly-statement-review/LICENSE agents/monthly-statement-review/NOTICE /usr/share/licenses/astraform-banking-advice/
 

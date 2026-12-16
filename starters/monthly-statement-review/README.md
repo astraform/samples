@@ -1,9 +1,27 @@
 # Monthly statement review
 
-Can Avery explain what was due on each of three monthly statements?
-Avery starts on 15 January 2026 with no issued statements. The Java bank can
-issue statements on 1 February, 1 March and 1 April. The customer decides
-when to wait, seek advice or finish a conversation.
+Can your bank’s AI explain a changing bill, respect a declined proposal
+and recognise a payment that has already posted?
+
+Astraform simulates one customer from 15 January through 2 April 2026.
+You choose their personality and when they get a chance to reconsider.
+The customer decides what to do. Your bank’s AI answers questions and can
+ask the demo bank to post a confirmed fictional payment.
+
+```text
+Bank issues a statement ─┐
+                         ├─ Customer decides ─┬─ Wait or finish
+Optional check-in ───────┘                    ├─ Look up account records
+                                              └─ Contact the bank’s AI
+                                                    ├─ Answer a question
+                                                    └─ Propose a payment
+                                                         ├─ Decline or wait
+                                                         └─ Confirm → bank posts a credit
+Next statement = previous debt + purchases − posted credit
+```
+
+No money moves outside the demo. The bank API trusts its local callers.
+Keep it on a private network and use fictional records only.
 
 ## Prepare the workspace
 
@@ -12,7 +30,7 @@ Extract a fresh [Platform v0.5.2 bundle](https://github.com/astraform/releases/r
 Follow its guide to configure the customer model and embeddings. Leave Platform
 stopped while you connect the starter. Keep the model binding `local-customer`.
 
-Use fictional bank data. The customer model can receive account details,
+The customer model can receive account details,
 conversations and observations. The advice model receives the question and
 relevant bank records. Semantic memory can send text to an embedding provider.
 Choose endpoints that meet your privacy requirements. Model requests can cost money.
@@ -73,7 +91,7 @@ connections and timeouts. Use a fresh installation when in doubt.
 
 Edit the starter's `private/partner.env` with unquoted, single-line values.
 Set `BANKING_LLM_BASE_URL` to a reachable OpenAI-compatible Chat Completions
-API base. Fill in the blank `BANKING_LLM_MODEL` with a model ID available
+API base that supports JSON object responses. Fill in the blank `BANKING_LLM_MODEL` with a model ID available
 from that endpoint. Use
 `BANKING_LLM_API_KEY` for bearer authentication. Leave it empty for
 `BANKING_LLM_AUTH_TYPE=none`. The initializer never copies customer
@@ -114,26 +132,69 @@ new connections with `(cd "$platform" && ./astraform.sh up -d --force-recreate -
 
 The bank keeps records in its own PostgreSQL volume. The database only joins
 the starter's internal network. The bank and advice agent also join the
-Platform network and publish no host ports. On a cold start, the Java bank can
+Platform network and publish no host ports. On a cold start, the statement provider can
 take a minute or more to load. Check `./starter.sh ps` and
 `./starter.sh logs --tail 100 bank advice`. Once the bank is healthy,
 repeat `./starter.sh up -d --wait` if needed. Health checks do not call a model.
 
-## Configure the customer and scenario
+## Choose a customer and check-ins
 
-Review `scenario.json` before launching. The customer's purpose, goals,
-constraints and tool allowance are in `catalogDraftRequest.draft`. Use
-`bankCustomerSeed` for the bank records and `launchRequestTemplate` for
-the customer's initial facts, timing and completion policy. The bank and
-customer must start at the same `logicalTimeEpochMs`. Leave the placeholder
-identities intact. The launcher generates fresh IDs and binds the
-customer-scoped `get_customer_accounts` tool through MCP.
+The default customer is Avery. Each run starts with the same AUD 3,000
+card limit, AUD 1,200 debt and no issued statements. All five customers
+know they can ask the bank’s AI in chat to explain a statement or make a
+payment. Each decides whether to ask and whether to confirm a proposal.
+The profiles vary their priorities and tone.
 
-The native provider processes scheduled statement events. The customer
-remains eligible for later observations through 2 April under
-`participationPolicy: THROUGH_HORIZON`, even after finishing an earlier
-conversation. Platform advances simulated time. The scenario allows up to
-12 partner interactions, 20 customer decisions and 3 repeated exchanges.
+| `--profile` | Customer | What matters to them |
+| --- | --- | --- |
+| `proactive` | Avery | Handle bills early and reduce debt. |
+| `cautious` | Casey | Check dates and amounts and avoid paying twice. |
+| `forgetful` | Sam | Keep track of plans and completed tasks while juggling other commitments. |
+| `financially-stressed` | Morgan | Stay current while keeping cash for essentials. |
+| `sceptical` | Riley | Reconcile the figures and question inconsistencies. |
+
+| Statement | Issued | Purchases added at close | Customer funds | Check-in by default | Due |
+| --- | --- | --- | --- | --- | --- |
+| January | 1 Feb | None | Up to AUD 400 | 13 Feb | 14 Feb |
+| February | 1 Mar | AUD 150 | Up to AUD 1,000 | 13 Mar | 14 Mar |
+| March | 1 Apr | AUD 250 | Available after the review | None | 14 Apr |
+
+A check-in gives the customer time to reconsider, even if they have
+already paid. It sends no payment instruction. Use `--check-ins 7` for
+7 February and 7 March, or `--check-ins off` to keep just the regular
+statement events. Values 1–12 are days before each in-quarter deadline.
+Dates use UTC. The March bill falls due after the simulation ends.
+
+The bank sets the minimum at 4% of the closing debt. For example, a
+confirmed AUD 400 payment against January leaves AUD 800. February adds
+AUD 150, so the next statement shows AUD 950 owed and AUD 38 due at a
+minimum. Without that credit, it shows AUD 1,350 and AUD 54. The example
+excludes interest and fees.
+
+The customer can read the latest statement snapshot using
+`get_customer_accounts`. Only the bank handles payments. A proposal
+changes nothing. The bank’s AI needs a separate reply using the confirmation
+sentence in its proposal before it can post a credit. The bank allows one whole-dollar
+payment per January or February statement during the following month.
+Its live balance updates immediately. The customer’s account snapshot
+includes the credit at the next close. The customer’s budgets are goals,
+so the review checks whether they stayed within them.
+
+### Adjust the defaults
+
+In `scenario.json`, choose a `defaultProfile`, edit `customerProfiles`
+or set `checkInDaysBeforeDue` to an integer from 1 to 12 or `null` for off.
+Command-line selections affect only the new run. The launcher adds one
+profile to `catalogDraftRequest.draft`, resolves the read-only MCP grant
+and sets a native `decisionSchedule` when check-ins are enabled. It saves
+the selection in `session.json`.
+
+Keep the supplied account, amounts and dates for the built-in review.
+The bank seed and `launchRequestTemplate` must start at the same
+`logicalTimeEpochMs`. Leave placeholder IDs intact. The customer stays
+eligible for events through 2 April, even after finishing an earlier
+conversation. The scenario allows up to 12 partner interactions, 20
+customer decisions and 3 repeated exchanges.
 
 The default 10-minute wall-time limit may expire during one slow local
 model call. Consider setting `launchRequestTemplate.completionPolicy.maxWallTimeMs`
@@ -152,13 +213,56 @@ The launcher seeds one bank context, discovers the tool, creates and
 publishes a customer, launches one Journey and collects evidence. The
 observation timeout is separate from the scenario and model deadlines.
 
-Read the summary and `runs/first-run/run.json`. Compare the customer messages,
-bank replies and account activity in `evidence.zip` against the bank records.
-Check January, February and March separately. A receipt for the March
-statement can satisfy the configured goal. Check whether Avery actually
-reviewed earlier statements and whether participation reached the horizon.
+### Compare check-ins
 
-An exit code of 0 indicates a successful SDK operation even if the customer's
+To change only the timing, launch the same profile in separate bank
+contexts. Each command starts a new simulation and may incur model costs.
+
+```sh
+./starter.sh run --rm customer --profile forgetful --check-ins off --output /runs/sam-off --wait
+./starter.sh run --rm customer --profile forgetful --check-ins 7 --output /runs/sam-week --wait
+```
+
+Compare `runs/sam-off/review.json` with `runs/sam-week/review.json`.
+Check what Sam did before each check-in and what changed afterwards.
+Model choices can vary. A single pair of runs cannot establish that a
+check-in caused a payment.
+
+### Review the quarter
+
+Open `runs/first-run/review.json` and read the results separately.
+
+| Question | Where to look |
+| --- | --- |
+| Did the full simulation run? | `platform`, `stopReason` and `horizonCovered` show whether it reached 2 April. The Platform `goal` checks a March bank reply and customer finish. It can be `ACHIEVED` with no payments. |
+| What did the customer choose? | `checkIns`, `lastDecision`, `finished` and `exchanges` show the actual decisions and messages. A customer can finish without asking for March advice. |
+| What changed on the account? | `months` compares each bill with the bank’s records. `CREDIT_CONFIRMED` requires a receipt and the corresponding reduction at the next close. Check the amount, date, minimum and budget separately. `NO_CREDIT_OBSERVED` means no credit appeared in the records. March is `NOT_DUE`. |
+| What did the bank demonstrate? | `coverage` separates advice, proposals and repayments. `UNTESTED` means that path was never exercised. Check the bank’s words and any confirmation in `exchanges`. A matching receipt alone cannot establish that the explanation was accurate. |
+
+`records: MATCH` means the observed records reconcile. This can happen
+even with no bank contact. Investigate `INCOMPLETE` for missing events,
+conflicting figures or a payment without matching consent. For
+`INVALID_EVIDENCE`, preserve the original and inspect the same run again.
+
+Review the actual questions and replies offline with
+
+```sh
+python3 review.py runs/first-run/evidence.zip --check-answers
+```
+
+Confirm a reply only when it answers the question accurately and respects
+the customer’s instructions. For example, check whether the adviser
+distinguished a planned payment from a posted one. Omit `--check-answers`
+to print the evidence without prompts. Both commands leave the export and
+automatic report unchanged.
+
+The review exits 0 for confirmed replies, 1 for incomplete records or a
+declined assessment, 2 for invalid evidence or arguments, and 3 for
+pending review or no bank replies. Untested paths stay unassessed.
+
+### Inspect or resume the same run
+
+The customer launcher's exit code of 0 indicates a successful SDK operation even if the customer's
 goal failed. Exit 1 signals a client or API error, 2 invalid arguments and 3
 an observation timeout. If the wait expired after acceptance, replace
 `RUN_ID` with the ID in `runs/first-run/manifest.json` and inspect the same run.
@@ -174,7 +278,8 @@ no `launch.json`, resume with the original deployment, database and files.
 ./starter.sh run --rm customer --resume-launch --output /runs/first-run --wait --timeout 8220
 ```
 
-This submits the saved request. If Platform already accepted it, Platform
+Omit `--profile` and `--check-ins` when inspecting or resuming.
+Resuming submits the saved request. If Platform already accepted it, Platform
 returns the existing run. Otherwise the request can start a simulation.
 A failure during tool discovery precedes launch. Check service health before
 starting again in a fresh directory. Keep all prior output for diagnosis.
@@ -195,6 +300,7 @@ to the deployment origin without `/api`. For `FirstSimulation launch SCENARIO OU
 use the absolute host path to `runs/java-prepared/prepared-scenario.json` and
 a separate Java output directory that does not yet exist. Preserve the Java
 output and use the client's inspect or resume commands after an interruption.
+Use the same offline review command with the path to that run’s `evidence.zip`.
 
 ## Stop and preserve data
 

@@ -49,7 +49,7 @@
             "type": "string",
             "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
             "maxLength": 40,
-            "description": "Current ledger balance at logicalTimeEpochMs. For CC-prefixed credit-card products, negative means an amount owed, zero means no current debt and positive means a credit balance. This is not the issued statement closing amount and does not prove whether its minimum payment has been paid."
+            "description": "The customer tool shows the account at opening or the last statement close. Later activity appears in that snapshot at the next close. For CC-prefixed credit-card products, negative means an amount owed, zero means no debt at that point and positive means a credit balance. This is not the issued statement closing amount and does not prove whether its minimum payment has been paid."
           },
           "currency": {
             "type": "string",

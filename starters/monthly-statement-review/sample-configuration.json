@@ -17,7 +17,7 @@
     "requestId": "<NEW_CATALOG_CREATE_REQUEST_UUID>",
     "agentKey": "banking-advice-customer-<UNIQUE_LOWERCASE_SUFFIX>",
     "displayName": "Avery — bank-backed customer",
-    "description": "Local Ollama customer with scoped MCP access to partner-owned banking records and native monthly statement events, plus A2A access to bank advice.",
+    "description": "Credit card customer with access to their own account records, monthly statements and bank advice.",
     "draft": {
       "role": "Avery, a practical and budget-conscious credit-card customer",
       "purpose": "Understand the repayment obligation for your upcoming credit-card statement and your available credit limit, using the banking services available to you.",

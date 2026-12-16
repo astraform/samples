@@ -3,10 +3,10 @@ info:
   title: Sample partner-owned banking backend
   version: 1.0.0
   description: |
-    Partner setup/read API on the private trusted network. Customers are assigned
-    the MCP get_customer_accounts tool, not these broad backend routes. Banking
-    records are populated before Astraform customer creation. Authentication is
-    deferred; network access and the trusted caller binding are required.
+    Use this unauthenticated partner API on a private, trusted network with synthetic
+    data only. Populate the bank records before creating a customer in Astraform.
+    Assign only the read-only MCP get_customer_accounts tool to the customer.
+    The partner agent handles confirmation before it requests a simulated repayment.
 paths:
   /api/banking/v1/contexts/{contextRef}/customers/{subjectRef}:
     parameters:
@@ -43,9 +43,11 @@ paths:
         response. A requested month without an issued statement returns 200 with an empty
         statements array; no other month is substituted and no future statement is generated.
         More than 100 matching statements returns 422 rather than a partial month.
-        After native attachment all
-        three read guard fields are required and must match its owner, version and logical
-        time. Unowned prepopulated customers remain readable without a guard.
+        After native attachment all three guard fields must match the owner, version and
+        logical time. Before attachment, omit the guard. On an attached customer with
+        quarterActivity enabled, the balance includes posted credits immediately and
+        repayments lists all posted receipts, even when statementPeriod filters statements.
+        The version identifies the statement snapshot. Read again for the current balance.
       parameters:
         - name: statementPeriod
           in: query
@@ -67,7 +69,34 @@ paths:
           schema: {type: integer, minimum: 0, maximum: 253402300799998}
       responses:
         '200':
-          $ref: '#/components/responses/CustomerAccounts'
+          description: Live partner view with optional simulated repayments
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [contextRef, subjectRef, version, logicalTimeEpochMs, accounts, statements]
+                properties:
+                  contextRef:
+                    $ref: '../schemas/banking-customer-accounts.v1.schema.json#/properties/contextRef'
+                  subjectRef:
+                    $ref: '../schemas/banking-customer-accounts.v1.schema.json#/properties/subjectRef'
+                  version:
+                    $ref: '../schemas/banking-customer-accounts.v1.schema.json#/properties/version'
+                  logicalTimeEpochMs:
+                    $ref: '../schemas/banking-customer-accounts.v1.schema.json#/properties/logicalTimeEpochMs'
+                  accounts:
+                    $ref: '../schemas/banking-customer-accounts.v1.schema.json#/properties/accounts'
+                    description: Live balances include all posted credits, including those after the last statement.
+                  statements:
+                    $ref: '../schemas/banking-customer-accounts.v1.schema.json#/properties/statements'
+                  statementPeriod:
+                    $ref: '../schemas/banking-customer-accounts.v1.schema.json#/properties/statementPeriod'
+                  repayments:
+                    type: array
+                    maxItems: 2
+                    items:
+                      $ref: '#/components/schemas/RepaymentReceipt'
         '400':
           description: Invalid reference, incomplete read guard or malformed statementPeriod
         '404':
@@ -76,7 +105,72 @@ paths:
           description: Read guard does not match authoritative native owner, bank version or logical time
         '422':
           description: More than 100 statements match the requested closing month; no partial response is returned
+  /api/banking/v1/contexts/{contextRef}/customers/{subjectRef}/repayments:
+    parameters:
+      - $ref: '#/components/parameters/ContextRef'
+      - $ref: '#/components/parameters/SubjectRef'
+    post:
+      operationId: postSimulatedRepayment
+      summary: Post a customer-confirmed credit to the fictional card ledger
+      description: |
+        Requires an attached quarterActivity customer with a current guard and an
+        issued bill. Submit a whole AUD amount in the month following the closing
+        month. The amount cannot exceed either issued or current debt. A retry
+        for the same period and amount in that window returns the original receipt.
+        A different amount for that period is rejected. No real funds move.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [statementPeriod, amount, readContext]
+              properties:
+                statementPeriod:
+                  $ref: '#/components/schemas/RepaymentPeriod'
+                amount:
+                  $ref: '#/components/schemas/RepaymentAmount'
+                readContext:
+                  type: object
+                  additionalProperties: false
+                  required: [contextId, resourceVersion, logicalTimeEpochMs]
+                  properties:
+                    contextId: {type: string, minLength: 1, maxLength: 256}
+                    resourceVersion: {type: integer, minimum: 1, maximum: 9007199254740991}
+                    logicalTimeEpochMs: {type: integer, minimum: 0, maximum: 253402300799998}
+      responses:
+        '200':
+          description: One receipt for the selected statement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepaymentReceipt'
+        '400':
+          description: Malformed request, invalid period or amount exceeding debt
+        '404':
+          description: No populated customer in this context
+        '409':
+          description: Unavailable bill, disabled activity, mismatched guard or conflicting payment
 components:
+  schemas:
+    RepaymentPeriod:
+      type: string
+      enum: ['2026-01', '2026-02']
+    RepaymentAmount:
+      type: string
+      pattern: '^[1-9][0-9]{0,3}$'
+      description: Whole AUD from 1 to 9999
+    RepaymentReceipt:
+      type: object
+      additionalProperties: false
+      required: [statementPeriod, amount, status]
+      properties:
+        statementPeriod:
+          $ref: '#/components/schemas/RepaymentPeriod'
+        amount:
+          $ref: '#/components/schemas/RepaymentAmount'
+        status: {type: string, const: POSTED}
   parameters:
     ContextRef:
       name: contextRef
@@ -94,7 +188,7 @@ components:
         pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$'
   responses:
     CustomerAccounts:
-      description: Current customer account view from the bank database
+      description: Account snapshot at opening or the last statement close
       content:
         application/json:
           schema:

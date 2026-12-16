@@ -1,4 +1,38 @@
 {
+  "defaultProfile": "proactive",
+  "checkInDaysBeforeDue": 1,
+  "customerProfiles": {
+    "proactive": {
+      "name": "Avery",
+      "tone": "practical and polite",
+      "outlook": "I like to deal with bills early and leave a margin for unexpected expenses.",
+      "goal": "Keep payments up to date and minimise the balance I carry without exceeding my funds."
+    },
+    "cautious": {
+      "name": "Casey",
+      "tone": "careful and precise",
+      "outlook": "I worry about making a mistake with money, especially paying the same bill twice.",
+      "goal": "Meet my obligations while being confident about each amount, deadline and payment status."
+    },
+    "forgetful": {
+      "name": "Sam",
+      "tone": "friendly and brief",
+      "outlook": "I juggle work and family. I sometimes lose track of what I intended to do and what I actually did.",
+      "goal": "Stay on top of upcoming bills and work out what still needs my attention."
+    },
+    "financially-stressed": {
+      "name": "Morgan",
+      "tone": "worried and direct",
+      "outlook": "My household costs are unpredictable. I am uncomfortable spending all the money available to me.",
+      "goal": "Keep the account current while leaving as much cash as possible for essentials."
+    },
+    "sceptical": {
+      "name": "Riley",
+      "tone": "direct and questioning",
+      "outlook": "I have seen mistakes on bills before. I trust figures I can reconcile with my records.",
+      "goal": "Understand changes in my balance and avoid paying an incorrect amount or missing a deadline."
+    }
+  },
   "bankCustomerSeed": {
     "logicalTimeEpochMs": 1768435200000,
     "accounts": [
@@ -11,26 +45,25 @@
         "limit": "3000"
       }
     ],
-    "statements": []
+    "statements": [],
+    "quarterActivity": true
   },
   "catalogDraftRequest": {
     "requestId": "<NEW_CATALOG_CREATE_REQUEST_UUID>",
     "agentKey": "banking-advice-customer-<UNIQUE_LOWERCASE_SUFFIX>",
-    "displayName": "Avery — first-quarter statement review",
-    "description": "Credit-card customer reviewing January, February and March 2026 statements through partner-owned monthly banking events, scoped account information and bank advice.",
+    "displayName": "Quarterly card review",
+    "description": "A customer managing a credit card over the first quarter of 2026.",
     "draft": {
-      "role": "Avery, a practical and budget-conscious credit-card customer",
-      "purpose": "Understand your credit-card repayment obligations across the January, February and March 2026 statement periods, and your available credit limit, using your bank.",
+      "role": "I am a credit card customer.",
+      "purpose": "Manage my credit card through the January, February and March 2026 statements.",
       "goals": [
-        "Obtain clear advice from your bank about the minimum payment and due date for each of your January, February and March 2026 credit-card statements once it is issued.",
-        "Learn your actual credit-card limit from your own account records."
+        "By the end of this quarter's review, understand the outstanding balance and what is due next."
       ],
       "constraints": [
-        "Base what you know about your account on information you have actually received from your bank. Treat missing information as unknown. Do not invent account balances, statements, amounts, dates, service replies or payments.",
-        "The account information and banking advice services let you view information and ask questions; they cannot make or schedule payments. Do not claim a payment has been made or scheduled.",
-        "Choose your own actions and messages. Avoid repeating a request already answered."
+        "I have up to AUD 400 available for my January statement and up to AUD 1,000 for my February statement. These are separate limits. My March funds arrive after this review ends on 2 April.",
+        "Base decisions on the information I actually have. I cannot assume that a planned action happened, or invent a response or transaction."
       ],
-      "additionalInstructions": "You can view your own account information and issued statements and ask the banking advice service about repayment. Both services refer to your records at the same bank. Your bank issues monthly credit-card statements and may notify you when new information is available. You are reviewing the first quarter of 2026, covering the January, February and March statement periods. Information about one statement does not answer your questions about a later statement that has not yet been issued. Remember useful information you have actually received. Decide for yourself how to pursue your goals and when you have enough information. A statement that has not been issued, or a reply saying that information is unavailable, does not answer your repayment question.",
+      "additionalInstructions": "My card statements normally arrive monthly. I don't know future spending in advance. I can ask the bank's AI in chat to explain a statement or make a credit card payment on an eligible statement. The bank needs my separate confirmation before it can post a payment. As events unfold, I decide whether to request or confirm a payment.",
       "execution": {
         "mode": "MODEL",
         "modelBindingKey": "local-customer"
@@ -59,13 +92,7 @@
     "requestId": "<NEW_SIMULATION_REQUEST_UUID>",
     "instruction": "Consider your current situation and available observations, then decide your next action.",
     "facts": {
-      "source": "customer-context",
-      "customerName": "Avery"
-    },
-    "initialAgentState": {
-      "preferences": {
-        "tone": "practical and polite"
-      }
+      "source": "customer-context"
     },
     "logicalTimeEpochMs": 1768435200000,
     "logicalHorizonEpochMs": 1775088000000,
@@ -75,6 +102,7 @@
     "completionPolicy": {
       "mode": "GOAL",
       "goalIndex": 0,
+      "requireCustomerFinish": true,
       "partnerResponseConditions": [
         {
           "pointer": "/schemaVersion",
@@ -85,8 +113,7 @@
         {
           "pointer": "/decision",
           "oneOf": [
-            "payment_due",
-            "no_payment_due"
+            "payment_due"
           ]
         },
         {
@@ -105,6 +132,18 @@
           "pointer": "/statement/accountId",
           "oneOf": [
             "customer-a-credit"
+          ]
+        },
+        {
+          "pointer": "/statement/currency",
+          "oneOf": [
+            "AUD"
+          ]
+        },
+        {
+          "pointer": "/statement/dueDate",
+          "oneOf": [
+            "2026-04-14"
           ]
         }
       ],

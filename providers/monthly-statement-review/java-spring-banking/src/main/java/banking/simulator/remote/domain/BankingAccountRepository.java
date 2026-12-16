@@ -4,7 +4,9 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.YearMonth;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -60,6 +62,7 @@ public class BankingAccountRepository {
                   version BIGINT NOT NULL, logical_time_epoch_ms BIGINT NOT NULL,
                   seed_request TEXT NOT NULL, PRIMARY KEY(context_ref, subject_ref))
                 """);
+        jdbc.execute("ALTER TABLE banking_customer ADD COLUMN IF NOT EXISTS quarter_activity BOOLEAN NOT NULL DEFAULT FALSE");
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS banking_account (
                   context_ref VARCHAR(128) NOT NULL, subject_ref VARCHAR(128) NOT NULL,
@@ -87,6 +90,14 @@ public class BankingAccountRepository {
                   operation_key VARCHAR(512) PRIMARY KEY, request_digest VARCHAR(71) NOT NULL,
                   response_json TEXT NOT NULL, context_id VARCHAR(256) NOT NULL,
                   FOREIGN KEY(context_id) REFERENCES banking_native_context(context_id))
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS banking_repayment (
+                  context_ref VARCHAR(128) NOT NULL, subject_ref VARCHAR(128) NOT NULL,
+                  statement_period VARCHAR(7) NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0),
+                  posted_at_epoch_ms BIGINT NOT NULL, included_at_epoch_ms BIGINT,
+                  PRIMARY KEY(context_ref,subject_ref,statement_period),
+                  FOREIGN KEY(context_ref,subject_ref) REFERENCES banking_customer(context_ref,subject_ref))
                 """);
         // Period identity and chronological bounded reads also apply to pre-existing seeded statements.
         jdbc.execute("ALTER TABLE banking_statement ADD COLUMN IF NOT EXISTS statement_start_date VARCHAR(10)");
@@ -116,8 +127,11 @@ public class BankingAccountRepository {
                     }
                     return transactions.execute(readStatus -> resourceView(lockedResource(contextRef, subjectRef)));
                 }
-                jdbc.update("INSERT INTO banking_customer(context_ref,subject_ref,version,logical_time_epoch_ms,seed_request) VALUES(?,?,1,?,?)",
-                        contextRef, subjectRef, normalized.get("logicalTimeEpochMs"), mapper.writeValueAsString(normalized));
+                jdbc.update("""
+                        INSERT INTO banking_customer(context_ref,subject_ref,version,logical_time_epoch_ms,seed_request,quarter_activity)
+                        VALUES(?,?,1,?,?,?)
+                        """, contextRef, subjectRef, normalized.get("logicalTimeEpochMs"), mapper.writeValueAsString(normalized),
+                        normalized.get("quarterActivity"));
                 for (Map<String, Object> account : maps(normalized.get("accounts"))) {
                     jdbc.update("INSERT INTO banking_account(context_ref,subject_ref,account_id,account_data) VALUES(?,?,?,?)",
                             contextRef, subjectRef, account.get("accountId"), mapper.writeValueAsString(account));
@@ -148,6 +162,16 @@ public class BankingAccountRepository {
 
     public Map<String, Object> read(String contextRef, String subjectRef, Map<String, Object> guard,
             String statementPeriod) {
+        return read(contextRef, subjectRef, guard, statementPeriod, false);
+    }
+
+    Map<String, Object> partnerRead(String contextRef, String subjectRef, Map<String, Object> guard,
+            String statementPeriod) {
+        return read(contextRef, subjectRef, guard, statementPeriod, true);
+    }
+
+    private Map<String, Object> read(String contextRef, String subjectRef, Map<String, Object> guard,
+            String statementPeriod, boolean partner) {
         reference(contextRef); reference(subjectRef);
         if (statementPeriod != null && (!statementPeriod.matches("(?!0000)[0-9]{4}-(0[1-9]|1[0-2])"))) {
             throw new IllegalArgumentException("statementPeriod must be YYYY-MM with a year from 0001 to 9999");
@@ -156,13 +180,7 @@ public class BankingAccountRepository {
         return transactions.execute(status -> {
             Resource resource = lockedResource(contextRef, subjectRef, period, DEFAULT_STATEMENT_LIMIT);
             if (!resource.metadata().isEmpty() || guard != null) {
-                requireFields(guard, Set.of("contextId", "resourceVersion", "logicalTimeEpochMs"),
-                        Set.of("contextId", "resourceVersion", "logicalTimeEpochMs"));
-                if (!java.util.Objects.equals(resource.metadata().get("contextId"), guard.get("contextId"))
-                        || exactLong(guard.get("resourceVersion")) != resource.version()
-                        || exactLong(guard.get("logicalTimeEpochMs")) != resource.logicalTime()) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Banking read context/version/logical time does not match the authoritative resource");
-                }
+                requireGuard(resource, guard);
             }
             if (period != null && resource.state().creditCardBills(101).size() > 100) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -170,8 +188,117 @@ public class BankingAccountRepository {
             }
             Map<String, Object> view = new LinkedHashMap<>(resourceView(resource, period == null ? DEFAULT_STATEMENT_LIMIT : 100));
             if (period != null) view.put("statementPeriod", statementPeriod);
+            if (partner && guard != null && resource.quarterActivity()) {
+                addLedgerView(view, resource);
+            }
             return view;
         });
+    }
+
+    // The partner can read the live ledger without changing the immutable MCP snapshot
+    // or historical statements. A credit already folded into the account is never added twice.
+    private void addLedgerView(Map<String, Object> view, Resource resource) {
+        var rows = jdbc.queryForList("""
+                SELECT statement_period,amount,included_at_epoch_ms FROM banking_repayment
+                WHERE context_ref=? AND subject_ref=? AND posted_at_epoch_ms<=? ORDER BY statement_period
+                """, resource.contextRef(), resource.subjectRef(), resource.logicalTime());
+        var account = new LinkedHashMap<>(maps(view.get("accounts")).getFirst());
+        var balance = new BigDecimal(account.get("balance").toString());
+        var posted = new ArrayList<Map<String, Object>>();
+        for (var row : rows) {
+            var amount = row.get("amount").toString();
+            posted.add(Map.of("statementPeriod", row.get("statement_period"), "amount", amount, "status", "POSTED"));
+            if (row.get("included_at_epoch_ms") == null) balance = balance.add(new BigDecimal(amount));
+        }
+        account.put("balance", balance.stripTrailingZeros().toPlainString());
+        view.put("accounts", List.of(account));
+        view.put("repayments", posted);
+    }
+
+    private static void requireGuard(Resource resource, Object raw) {
+        if (!(raw instanceof Map<?, ?> guard)
+                || !guard.keySet().equals(Set.of("contextId", "resourceVersion", "logicalTimeEpochMs"))) {
+            throw new IllegalArgumentException("A complete bank read context is required");
+        }
+        if (!(guard.get("contextId") instanceof String id) || !id.equals(resource.metadata().get("contextId"))
+                || exactLong(guard.get("resourceVersion")) != resource.version()
+                || exactLong(guard.get("logicalTimeEpochMs")) != resource.logicalTime()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Banking read context/version/logical time does not match the authoritative resource");
+        }
+    }
+
+    // One posted credit per issued bill in this fictional quarter. Its date comes from
+    // the guarded bank clock. The next statement close incorporates the credit once.
+    Map<String, Object> postRepayment(String contextRef, String subjectRef, Map<String, Object> request) {
+        reference(contextRef); reference(subjectRef);
+        var fields = Set.of("statementPeriod", "amount", "readContext");
+        requireFields(request, fields, fields);
+        if (!(request.get("statementPeriod") instanceof String period)
+                || !Set.of("2026-01", "2026-02").contains(period)
+                || !(request.get("amount") instanceof String amount) || !amount.matches("[1-9][0-9]{0,3}")) {
+            throw new IllegalArgumentException("Expected a January or February 2026 bill and a positive whole AUD amount");
+        }
+        int payment = Integer.parseInt(amount);
+        return transactions.execute(status -> {
+            var resource = lockedResource(contextRef, subjectRef);
+            requireGuard(resource, request.get("readContext"));
+            var month = YearMonth.parse(period);
+            var current = YearMonth.from(Instant.ofEpochMilli(resource.logicalTime()).atZone(ZoneOffset.UTC));
+            if (!resource.quarterActivity() || !current.equals(month.plusMonths(1))
+                    || !resource.metadata().containsKey("nextDueEpochMs")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This bill is unavailable for repayment");
+            }
+            var card = resource.state().accounts().getFirst();
+            var bill = resource.state().statements().stream()
+                    .filter(s -> card.get("accountId").equals(s.get("accountId")))
+                    .filter(s -> month.atDay(1).toString().equals(s.get("statementStartDate")))
+                    .filter(s -> month.atEndOfMonth().toString().equals(s.get("statementEndDate")))
+                    .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Statement not issued"));
+            var prior = jdbc.queryForList("""
+                    SELECT amount FROM banking_repayment WHERE context_ref=? AND subject_ref=? AND statement_period=?
+                    """, Integer.class, contextRef, subjectRef, period);
+            if (prior.isEmpty()) {
+                var debt = new BigDecimal(bill.get("closingAmount").toString()).negate();
+                var balance = new BigDecimal(card.get("balance").toString());
+                if (BigDecimal.valueOf(payment).compareTo(debt.min(balance.negate())) > 0) {
+                    throw new IllegalArgumentException("Repayment exceeds the outstanding bill");
+                }
+                jdbc.update("""
+                        INSERT INTO banking_repayment(context_ref,subject_ref,statement_period,amount,posted_at_epoch_ms)
+                        VALUES(?,?,?,?,?)
+                        """, contextRef, subjectRef, period, payment, resource.logicalTime());
+            } else if (prior.getFirst() != payment) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A different repayment already posted");
+            }
+            return Map.of("status", "POSTED", "amount", amount, "statementPeriod", period);
+        });
+    }
+
+    // Run under the same per-customer lock and transaction as the native work receipt,
+    // account update and statement. Replayed work returns its existing receipt.
+    BankingRemoteDomainState closeStatements(Resource resource, long through) {
+        var closing = YearMonth.from(Instant.ofEpochMilli(through).atZone(ZoneOffset.UTC)).minusMonths(1);
+        int spend = switch (closing.toString()) {
+            case "2026-02" -> 150;
+            case "2026-03" -> 250;
+            default -> 0;
+        };
+        if (spend == 0 || !resource.quarterActivity()) return resource.state().closeStatements(through);
+        String period = closing.minusMonths(1).toString();
+        var payments = jdbc.queryForList("""
+                SELECT amount FROM banking_repayment WHERE context_ref=? AND subject_ref=? AND statement_period=?
+                """, Integer.class, resource.contextRef(), resource.subjectRef(), period);
+        int paid = payments.isEmpty() ? 0 : payments.getFirst();
+        if (paid > 0 && jdbc.update("""
+                UPDATE banking_repayment SET included_at_epoch_ms=?
+                WHERE context_ref=? AND subject_ref=? AND statement_period=? AND included_at_epoch_ms IS NULL
+                """, through, resource.contextRef(), resource.subjectRef(), period) != 1) {
+            throw new IllegalArgumentException("Repayment has already been included in a statement");
+        }
+        var account = new LinkedHashMap<>(resource.state().accounts().getFirst());
+        var balance = new BigDecimal(account.get("balance").toString()).add(BigDecimal.valueOf(paid - spend));
+        account.put("balance", balance.stripTrailingZeros().toPlainString());
+        return new BankingRemoteDomainState(List.of(account), resource.state().statements(), List.of()).closeStatements(through);
     }
 
     private Map<String, Object> resourceView(Resource resource) {
@@ -191,7 +318,7 @@ public class BankingAccountRepository {
                 "statements", resource.state().creditCardBills(statementLimit).stream().map(BankingAccountRepository::statementView).toList());
     }
 
-    record Resource(String contextRef, String subjectRef, long version, long logicalTime,
+    record Resource(String contextRef, String subjectRef, long version, long logicalTime, boolean quarterActivity,
             BankingRemoteDomainState state, Map<String, Object> metadata, Map<String, Object> configuration) {}
     record Transition<T>(T response, BankingRemoteDomainState state,
             Map<String, Object> metadata, Map<String, Object> configuration) {}
@@ -254,7 +381,7 @@ public class BankingAccountRepository {
     }
 
     private Resource lockedResource(String contextRef, String subjectRef, YearMonth statementPeriod, int unfilteredStatementLimit) {
-        var rows = jdbc.queryForList("SELECT version,logical_time_epoch_ms FROM banking_customer WHERE context_ref=? AND subject_ref=? FOR UPDATE",
+        var rows = jdbc.queryForList("SELECT version,logical_time_epoch_ms,quarter_activity FROM banking_customer WHERE context_ref=? AND subject_ref=? FOR UPDATE",
                 contextRef, subjectRef);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Banking customer context not found");
         var accounts = jdbc.query("SELECT account_data FROM banking_account WHERE context_ref=? AND subject_ref=? ORDER BY account_id",
@@ -275,6 +402,7 @@ public class BankingAccountRepository {
                 contextRef, subjectRef);
         return new Resource(contextRef, subjectRef, ((Number) rows.getFirst().get("version")).longValue(),
                 ((Number) rows.getFirst().get("logical_time_epoch_ms")).longValue(),
+                Boolean.TRUE.equals(rows.getFirst().get("quarter_activity")),
                 new BankingRemoteDomainState(accounts, statements, List.of()),
                 contexts.isEmpty() ? Map.of() : mapper.readValue((String) contexts.getFirst().get("metadata_json"), MAP),
                 contexts.isEmpty() ? Map.of() : mapper.readValue((String) contexts.getFirst().get("configuration_json"), MAP));
@@ -321,7 +449,11 @@ public class BankingAccountRepository {
     }
 
     private static Map<String, Object> validateSeed(Map<String, Object> request) {
-        requireFields(request, Set.of("logicalTimeEpochMs", "accounts", "statements"), Set.of("logicalTimeEpochMs", "accounts", "statements"));
+        requireFields(request, Set.of("logicalTimeEpochMs", "accounts", "statements", "quarterActivity"),
+                Set.of("logicalTimeEpochMs", "accounts", "statements"));
+        if (!(request.getOrDefault("quarterActivity", false) instanceof Boolean quarterActivity)) {
+            throw new IllegalArgumentException("quarterActivity must be a boolean");
+        }
         Object rawTime = request.get("logicalTimeEpochMs");
         if (!(rawTime instanceof Number number) || !number.toString().matches("[0-9]+")) {
             throw new IllegalArgumentException("logicalTimeEpochMs must be an integer");
@@ -353,6 +485,11 @@ public class BankingAccountRepository {
             }
             normalizedAccounts.add(normalized);
         }
+        if (quarterActivity && (normalizedAccounts.size() != 1
+                || !"AUD".equals(normalizedAccounts.getFirst().get("currency"))
+                || !normalizedAccounts.getFirst().get("productCode").toString().startsWith("CC"))) {
+            throw new IllegalArgumentException("Quarter activity requires exactly one AUD credit card");
+        }
         Set<String> billIds = new java.util.HashSet<>();
         List<Map<String, Object>> normalizedStatements = new ArrayList<>();
         for (var statement : statements) {
@@ -375,7 +512,8 @@ public class BankingAccountRepository {
             }
             normalizedStatements.add(normalized);
         }
-        return Map.of("logicalTimeEpochMs", time, "accounts", normalizedAccounts, "statements", normalizedStatements);
+        return Map.of("logicalTimeEpochMs", time, "accounts", normalizedAccounts, "statements", normalizedStatements,
+                "quarterActivity", quarterActivity);
     }
 
     private static String decimal(Object value, boolean nonnegative) {

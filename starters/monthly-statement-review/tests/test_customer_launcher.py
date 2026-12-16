@@ -266,7 +266,7 @@ class CustomerLauncherTest(unittest.TestCase):
                 condition['oneOf'] = ['customer-z']
         self.assertEqual(expected_policy, launch['completionPolicy'])
         self.assertIs(True, launch['completionPolicy']['requireCustomerFinish'])
-        self.assertEqual(sample['launchRequestTemplate']['facts'], launch['facts'])
+        self.assertEqual({**sample['launchRequestTemplate']['facts'], 'customerName': 'Avery'}, launch['facts'])
         self.assertEqual(sample['launchRequestTemplate']['logicalTimeEpochMs'], launch['logicalTimeEpochMs'])
         self.assertTrue(launch['catalogAgentId'].startswith('<'))
         session = json.loads((self.output / 'session.json').read_text())
@@ -293,10 +293,98 @@ class CustomerLauncherTest(unittest.TestCase):
         scenario = json.loads((DIRECTORY / 'scenario.json').read_text())
         self.assertEqual(scenario['bankCustomerSeed'], bank.call_args.args[2])
         prepared = json.loads((self.output / 'prepared-scenario.json').read_text())
-        self.assertEqual(scenario['launchRequestTemplate']['facts'], prepared['launch']['facts'])
+        self.assertEqual({**scenario['launchRequestTemplate']['facts'], 'customerName': 'Avery'}, prepared['launch']['facts'])
+        self.assertEqual({'scheduleId': 'check-in', 'firstOccurrenceEpochMs': 1770940800000,
+                          'intervalMs': 2419200000, 'maxOccurrences': 2}, prepared['launch']['decisionSchedule'])
         self.assertEqual('THROUGH_HORIZON', prepared['launch']['participationPolicy'])
         self.assertEqual('banking-reference', prepared['launch']['domain']['bindingKey'])
-        self.assertNotIn('requireCustomerFinish', prepared['launch']['completionPolicy'])
+        policy = prepared['launch']['completionPolicy']
+        self.assertIs(True, policy['requireCustomerFinish'])
+        conditions = {rule['pointer']: rule['oneOf'] for rule in policy['partnerResponseConditions']}
+        self.assertEqual({
+            '/schemaVersion': ['banking.statement-advice.response.v1'],
+            '/decision': ['payment_due'],
+            '/bankingContext/subjectRef': ['customer-a'],
+            '/statement/accountId': ['customer-a-credit'],
+            '/statement/statementEndDate': ['2026-03-31'],
+            '/statement/currency': ['AUD'],
+            '/statement/dueDate': ['2026-04-14'],
+        }, conditions)
+
+    def test_profiles_change_priorities_but_keep_the_same_bank_and_customer_capabilities(self):
+        events = MagicMock()
+        events.inspect_public_customer_mcp_capabilities.return_value = document(self.prepare_capabilities())
+        profiles = ['proactive', 'cautious', 'forgetful', 'financially-stressed', 'sceptical']
+        scenario = legacy_scenario()
+        self.assertEqual(set(profiles), set(scenario['customerProfiles']))
+        self.assertIs(scenario['bankCustomerSeed']['quarterActivity'], True)
+        goals, contexts = set(), set()
+        with patch.object(launcher, 'bank_request', return_value={}) as bank, \
+                patch.object(launcher, 'SimulationEventsApi', return_value=events):
+            for name in profiles:
+                person = scenario['customerProfiles'][name]
+                directory = self.output / name
+                with self.subTest(profile=name):
+                    launcher.main(['--prepare-only', '--profile', name, '--output', str(directory)])
+                    self.assertEqual(scenario['bankCustomerSeed'], bank.call_args.args[2])
+                    prepared = json.loads((directory / 'prepared-scenario.json').read_text())
+                    launch = prepared['launch']
+                    draft = prepared['catalog']['draft']
+                    self.assertIn(person['outlook'], draft['role'])
+                    instructions = draft['additionalInstructions']
+                    self.assertIn("I can ask the bank's AI in chat", instructions)
+                    self.assertIn('make a credit card payment', instructions)
+                    self.assertIn('my separate confirmation', instructions)
+                    self.assertIn('I decide whether to request or confirm', instructions)
+                    goal_index = launch['completionPolicy']['goalIndex']
+                    self.assertEqual(scenario['catalogDraftRequest']['draft']['goals'][goal_index],
+                                     draft['goals'][goal_index])
+                    self.assertEqual(person['goal'], draft['goals'][-1])
+                    goals.add(draft['goals'][-1])
+                    self.assertEqual(person['tone'], launch['initialAgentState']['preferences']['tone'])
+                    self.assertEqual(person['name'], launch['facts']['customerName'])
+                    self.assertEqual(['get_customer_accounts'], [t['toolName'] for t in draft['tools']])
+                    self.assertEqual('READ_ONLY', draft['tools'][0]['effectClass'])
+                    self.assertEqual(scenario['launchRequestTemplate']['completionPolicy'], launch['completionPolicy'])
+                    contexts.add(launch['toolContexts'][0]['contextRef'])
+                    session = json.loads((directory / 'session.json').read_text())['scenario']
+                    self.assertEqual(name, session['profile'])
+                    self.assertNotIn('customerProfiles', session)
+        self.assertEqual(len(profiles), len(contexts))
+        self.assertEqual(len(profiles), len(goals))
+
+    def test_check_ins_are_optional_and_never_send_actions(self):
+        scenario = legacy_scenario()
+        scenario['defaultProfile'] = 'forgetful'
+        scenario['checkInDaysBeforeDue'] = None
+        launcher.configure_quarter(scenario, None, None)
+        self.assertEqual('Sam', scenario['launchRequestTemplate']['facts']['customerName'])
+        self.assertNotIn('decisionSchedule', scenario['launchRequestTemplate'])
+        baseline = scenario['launchRequestTemplate']
+        for days in ('off', '1', '7', '12'):
+            scenario = legacy_scenario()
+            launcher.configure_quarter(scenario, 'forgetful', days)
+            launch = scenario['launchRequestTemplate']
+            schedule = launch.pop('decisionSchedule', None)
+            self.assertEqual(launch, baseline)
+            if days == 'off':
+                self.assertIsNone(schedule)
+            else:
+                self.assertEqual({'scheduleId': 'check-in', 'maxOccurrences': 2, 'intervalMs': 2419200000,
+                                  'firstOccurrenceEpochMs': 1771027200000 - int(days) * 86400000}, schedule)
+
+    def test_invalid_options_fail_before_seeding_and_cannot_change_existing_runs(self):
+        with patch.object(launcher, 'bank_request') as bank:
+            for args in (['--profile', 'other'], ['--check-ins', '0'], ['--check-ins', '13'],
+                         ['--check-ins', 'off', '--resume-launch'], ['--profile', 'cautious', '--inspect', 'abc']):
+                with self.subTest(args=args), self.assertRaises((ValueError, SystemExit)):
+                    launcher.main([*args, '--output', str(self.output)])
+            for days in (True, 0, 13, 1.5):
+                self.sample.write_text(json.dumps({**legacy_scenario(), 'checkInDaysBeforeDue': days}))
+                with self.assertRaisesRegex(ValueError, 'checkInDaysBeforeDue'):
+                    launcher.main(['--output', str(self.output)])
+            bank.assert_not_called()
+            self.assertFalse(self.output.exists())
 
     def test_prepare_only_cli_rejects_missing_output_wait_and_inspect_before_any_client(self):
         for arguments in (['--prepare-only'], ['--prepare-only', '--wait', '--output', str(self.output)],
@@ -456,6 +544,11 @@ class JourneyLaunchTransportTest(unittest.TestCase):
             scenario['launchRequestTemplate']['completionPolicy']['maxCustomerDecisions'] = 0
         selected = self.directory / 'scenario.json'
         selected.write_text(json.dumps(scenario))
+        with self.launch_file(selected) as inputs:
+            yield inputs
+
+    @contextlib.contextmanager
+    def launch_file(self, selected):
         output = self.directory / 'run'
         digest = 'sha256:' + 'a' * 64
         capabilities = {'bindingKey': 'banking', 'bindingRevision': 'v1', 'bindingDigest': digest,
@@ -529,13 +622,20 @@ class JourneyLaunchTransportTest(unittest.TestCase):
                     launcher.launch(client, host, output)
                 self.assert_unsupported_before_mutations(output, catalog, events, bank, requests)
 
-    def test_true_uses_capable_native_sdk_or_fails_before_mutations(self):
-        with self.launch_inputs(True) as (output, catalog, events, bank), \
+    def test_quarterly_policy_reaches_the_native_sdk_or_fails_before_mutations(self):
+        with self.launch_file(DIRECTORY / 'scenario.json') as (output, catalog, events, bank), \
                 journey_http_fixture() as (host, requests), \
                 launcher.ApiClient(launcher.Configuration(host=host, retries=0)) as client:
             if self.supports_finish_policy():
                 result = launcher.launch(client, host, output)
                 self.assert_native_launch_body(requests, output, result, True)
+                scenario = json.loads((DIRECTORY / 'scenario.json').read_text())
+                template = scenario['launchRequestTemplate']
+                created = client.sanitize_for_serialization(catalog.create_agent_definition.call_args.args[0])
+                self.assertEqual(scenario['catalogDraftRequest']['draft']['additionalInstructions'],
+                                 created['draft']['additionalInstructions'])
+                self.assertEqual(template['completionPolicy'], requests[0]['body']['completionPolicy'])
+                self.assertEqual('THROUGH_HORIZON', requests[0]['body']['participationPolicy'])
                 bank.assert_called_once()
             else:
                 with self.assertRaisesRegex(ValueError, 'requireCustomerFinish'):
@@ -555,12 +655,17 @@ class JourneyLaunchTransportTest(unittest.TestCase):
                     launcher.launch(client, host, output)
                 self.assert_unsupported_before_mutations(output, catalog, events, bank, requests)
 
-    def test_omission_preserves_native_http_compatibility(self):
-        with self.launch_inputs() as (output, catalog, events, bank), \
+    def test_single_statement_omission_preserves_native_http_compatibility(self):
+        with self.launch_file(DIRECTORY / 'sample-configuration.json') as (output, catalog, events, bank), \
                 journey_http_fixture() as (host, requests), \
                 launcher.ApiClient(launcher.Configuration(host=host, retries=0)) as client:
             result = launcher.launch(client, host, output)
+            created = client.sanitize_for_serialization(catalog.create_agent_definition.call_args.args[0])
+            self.assertNotIn('make a credit card payment', created['draft']['additionalInstructions'])
         self.assert_native_launch_body(requests, output, result)
+        self.assertNotIn('participationPolicy', requests[0]['body'])
+        policy = requests[0]['body']['completionPolicy']
+        self.assertNotIn('/statement/statementEndDate', [c['pointer'] for c in policy['partnerResponseConditions']])
         bank.assert_called_once()
         self.assertEqual(result, json.loads((output / 'launch.json').read_text()))
         manifest = json.loads((output / 'manifest.json').read_text())
@@ -605,10 +710,12 @@ class JourneyLaunchTransportTest(unittest.TestCase):
                 journey_http_fixture(preflight_errors=failures, replayed=True) as (host, requests), \
                 patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep'):
             with self.assertRaises(launcher.ApiException):
-                launcher.main(['--output', str(output)])
+                launcher.main(['--output', str(output), '--profile', 'sceptical', '--check-ins', '7'])
             resume = ['--resume-launch', '--output', str(output)]
             path = output / 'launch-request.json'
             saved = path.read_bytes()
+            self.assertEqual('Riley', json.loads(saved)['facts']['customerName'])
+            self.assertEqual(1770422400000, json.loads(saved)['decisionSchedule']['firstOccurrenceEpochMs'])
             for changed in ({'requestId': '00000000-0000-4000-8000-000000000000'}, {'instruction': 'different'}):
                 path.write_text(json.dumps(json.loads(saved) | changed))
                 with self.assertRaises(ValueError):

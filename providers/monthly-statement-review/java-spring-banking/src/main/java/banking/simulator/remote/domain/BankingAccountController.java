@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -14,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Partner-side setup/read API. Customer agents receive only the scoped MCP tool. */
+/** Fictional partner-side account API. Customer agents receive only the scoped MCP tool. */
 @RestController
 @RequestMapping("/api/banking/v1/contexts/{contextRef}/customers/{subjectRef}")
 @ConditionalOnProperty(name = "banking.backend.enabled", havingValue = "true")
@@ -33,6 +34,16 @@ public class BankingAccountController {
         }
     }
 
+    @PostMapping("/repayments")
+    public Map<String, Object> postRepayment(@PathVariable String contextRef, @PathVariable String subjectRef,
+            @RequestBody Map<String, Object> request) {
+        try {
+            return accounts.postRepayment(contextRef, subjectRef, request);
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
+        }
+    }
+
     @GetMapping("/accounts")
     public Map<String, Object> read(@PathVariable String contextRef, @PathVariable String subjectRef,
             @RequestParam(required = false) String contextId, @RequestParam(required = false) Long resourceVersion,
@@ -46,11 +57,12 @@ public class BankingAccountController {
                 }
                 guard = Map.of("contextId", contextId, "resourceVersion", resourceVersion, "logicalTimeEpochMs", logicalTimeEpochMs);
             }
-            return accounts.read(contextRef, subjectRef, guard, statementPeriod);
+            return accounts.partnerRead(contextRef, subjectRef, guard, statementPeriod);
         } catch (IllegalArgumentException invalid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
         }
     }
+
     // The SDK's global advice owns remote-domain errors, not this bank REST surface.
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Map<String, Object>> bankingError(ResponseStatusException error) {

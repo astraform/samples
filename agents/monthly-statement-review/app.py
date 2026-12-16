@@ -1,8 +1,10 @@
-"""Read-only bank-backed statement advice; A2A transport is owned by its SDK."""
+"""Bank-backed statement advice with optional fictional repayments over A2A."""
 
 import asyncio
+from collections import OrderedDict
 from datetime import date, datetime, timezone
 from decimal import Decimal, localcontext
+from hashlib import sha256
 import json
 import math
 import logging
@@ -10,7 +12,7 @@ import os
 import re
 import time
 from uuid import uuid4
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -29,6 +31,8 @@ from starlette.routing import Route
 
 INPUT_SCHEMA = "banking.statement-advice.request.v1"
 OUTPUT_SCHEMA = "banking.statement-advice.response.v1"
+REPAYMENT_SCHEMA = "banking.repayment.response.v1"
+PAYMENT_MONTHS = {"2026-01": "2026-02", "2026-02": "2026-03"}
 REQUIRED_STATEMENT_FIELDS = ("minimumAmountDue", "currency", "statementEndDate", "dueDate")
 STATEMENT_FIELDS = {*REQUIRED_STATEMENT_FIELDS, "billId", "accountId", "closingAmount"}
 
@@ -152,32 +156,49 @@ def assess(statement: dict, period: str | None, account_view: dict) -> dict:
     return result
 
 
-async def assess_from_backend(facts: dict, backend_url: str, binding_key: str) -> tuple[dict, list]:
+def banking_context(facts: dict, binding_key: str) -> dict:
     validate_request(facts)
-    period = facts.get("statementPeriod")
     context = next((item for item in facts.get("astraformCustomerContexts", [])
                     if item["bindingKey"] == binding_key), None)
     if context is None:
         raise ValueError("Banking advice requires the platform-supplied customer context")
-    path = ("/api/banking/v1/contexts/" + quote(context["contextRef"], safe="")
-            + "/customers/" + quote(context["subjectRef"], safe="") + "/accounts")
+    return context
+
+
+async def bank_request(method: str, url: str, **kwargs) -> dict:
+    async with asyncio.timeout(10.0):
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, trust_env=False) as client:
+            async with client.stream(method, url, **kwargs) as response:
+                response.raise_for_status()
+                raw = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(raw) + len(chunk) > 262144:
+                        raise ValueError("Bank response exceeds its bound")
+                    raw.extend(chunk)
+    return json.loads(raw)
+
+
+def validate_repayments(receipts: list) -> None:
+    if not isinstance(receipts, list) or len(receipts) > len(PAYMENT_MONTHS):
+        raise ValueError("Invalid repayment history")
+    seen = set()
+    for receipt in receipts:
+        if (not isinstance(receipt, dict) or set(receipt) != {"statementPeriod", "amount", "status"}
+                or receipt["status"] != "POSTED" or not isinstance(receipt["amount"], str)
+                or not re.fullmatch("[1-9][0-9]{0,3}", receipt["amount"])
+                or not isinstance(receipt["statementPeriod"], str)
+                or receipt["statementPeriod"] not in PAYMENT_MONTHS or receipt["statementPeriod"] in seen):
+            raise ValueError("Invalid repayment record")
+        seen.add(receipt["statementPeriod"])
+
+
+async def assess_from_backend(context: dict, customer_url: str, period: str | None) -> tuple[dict, list, list | None]:
     guard = context.get("readContext")
     query = dict(guard or {})
     if period is not None:
         query["statementPeriod"] = period
-    if query:
-        path += "?" + urlencode(query)
     try:
-        async with asyncio.timeout(10.0):
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-                async with client.stream("GET", backend_url + path) as response:
-                    response.raise_for_status()
-                    raw = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        raw.extend(chunk)
-                        if len(raw) > 262144:
-                            raise ValueError("Banking account response exceeds its bound")
-        account_view = json.loads(raw)
+        account_view = await bank_request("GET", customer_url + "/accounts", params=query)
         if not isinstance(account_view, dict):
             raise ValueError("Invalid banking account response")
         if any(account_view.get(key) != context[key] for key in ("contextRef", "subjectRef")):
@@ -208,12 +229,14 @@ async def assess_from_backend(facts: dict, backend_url: str, binding_key: str) -
                 raise ValueError("Banking returned a statement outside the requested closing month")
             projected.append(visible)
         latest = max(projected, key=lambda item: (item["statementEndDate"], str(item.get("billId", ""))), default={})
-        return assess(latest, period, account_view), accounts
+        if "repayments" in account_view:
+            validate_repayments(account_view["repayments"])
+        return assess(latest, period, account_view), accounts, account_view.get("repayments")
     except (httpx.HTTPError, TimeoutError, ValueError, RecursionError) as error:
         raise InternalError("Banking backend lookup failed; no advice was substituted") from error
 
 
-BANKING_SYSTEM_PROMPT = """You are the bank's read-only customer support assistant.
+BANKING_SYSTEM_PROMPT = """You are the fictional bank's customer support assistant.
 Answer only the question the customer actually asked, in clear, concise language from the records.
 For a question asking only the minimum amount due and due date, focus on the selected issued
 statement's minimumAmountDue, currency, dueDate and closing period. Do not volunteer account
@@ -254,12 +277,12 @@ call it the remaining modeled credit limit, not unqualified available or spendab
 state that purchasing authorization is unknown: pending authorizations, holds and restrictions
 have not been provided. The value is the limit less current debt, floored at zero. Repayments that are
 actually credited reduce the amount owed before the balance reaches zero; do not say a positive
-balance is required to restore credit. This lookup does not prove any payment was made.
+balance is required to restore credit. A balance alone does not prove any payment was made.
 accountInterpretationsDateBasis marks current-account facts as current-ledger-at-bankAsOfUtc.
 When asked about current account amounts, attribute them to bankAsOfUtc, not the statement date.
 Issued statement amounts describe the selected statementEndDate/closing period. Even when the
 numbers are equal, do not attribute current account facts to that earlier statement or imply
-current records omit payments since it closed. Payment settlement history has not been provided.
+current records omit payments since it closed.
 A later current balance does not replace the issued minimumAmountDue or prove it has
 been paid. Quote the issued minimum and due date as recorded. Future minimum payments, interest,
 fees and changes in payment obligations require bank policy and transaction/payment records;
@@ -268,10 +291,29 @@ product type or these sign conventions for accounts without a supplied interpret
 Explain what the retrieved amounts and dates mean for the question. If the question needs records
 or policy that are absent (such as transaction history, APR or a prior balance), say exactly what
 is missing; do not invent an explanation. You may explain general concepts, clearly distinguished
-from facts about this account. Never claim to make or schedule payments or change an account.
+from facts about this account.
+"""
+
+ADVICE_PROMPT = """You are read-only. Payment settlement history has not been provided.
+Never claim to make or schedule payments or change an account.
 You have only this request and its current records, not a remembered conversation. Do not claim
 prior exchanges, promise future contact, or tell the customer their goals are complete.
 Respond with the answer text only, at most 4096 characters. Do not output a JSON envelope.
+"""
+
+REPAYMENT_PROMPT = """You can request an immediate simulated credit to a fictional card.
+postedCredits is the bank's record of these payments. They already reduce the current debt.
+An issued minimum stays printed even after a credit. Check postedCredits for the amount paid.
+One whole-AUD credit per January or February 2026 statement is possible during the next calendar
+month, up to the lesser of the statement debt and current debt. No real money or scheduled payments.
+Return one JSON object with action, message and amountAUD. Choose:
+ANSWER for advice, questions, declines, hypothetical amounts, future plans or unclear instructions.
+Write the answer in message. Set amountAUD to null.
+QUOTE when the customer asks to pay now and the amount is clear. Use their whole AUD amount.
+POST only when the new message confirms the pendingQuote using the bank's confirmation sentence
+"I confirm payment of AUD <amount> for <statementPeriod>." Match the quoted amount and month.
+For QUOTE or POST set amountAUD to an integer and message to an empty string. The bank handles
+confirmation text and receipts. A quote is not a payment. Do not report unverified payments.
 """
 
 
@@ -499,6 +541,8 @@ def validate_bank_answer_dates(answer: str, evidence: dict) -> None:
                      if key in {"statementEndDate", "dueDate"}}
     allowed_dates.add(date.fromisoformat(evidence["bankAsOfUtc"][:10]))
     allowed_periods = {(value.year, value.month) for value in allowed_dates}
+    for credit in evidence.get("postedCredits", []):
+        allowed_periods.add(tuple(map(int, credit["statementPeriod"].split("-"))))
     if "statementPeriod" in statement_result:
         allowed_periods.add(tuple(int(value) for value in statement_result["statementPeriod"].split("-")))
     question_dates, question_periods = calendar_references(evidence["customerQuestion"], reject_invalid=False)
@@ -510,8 +554,28 @@ def validate_bank_answer_dates(answer: str, evidence: dict) -> None:
     validate_bank_answer_date_roles(answer, evidence)
 
 
+def bank_decision(answer: str, evidence: dict) -> dict:
+    if "postedCredits" not in evidence:
+        validate_bank_answer_dates(answer, evidence)
+        return {"action": "ANSWER", "message": answer}
+    decision = json.loads(answer)
+    if (not isinstance(decision, dict) or set(decision) - {"action", "message", "amountAUD"}
+            or decision.get("action") not in ("ANSWER", "QUOTE", "POST")
+            or not isinstance(decision.get("message"), str)):
+        raise ValueError("Missing or invalid bank decision")
+    amount = decision.get("amountAUD")
+    if decision["action"] == "ANSWER":
+        if amount is not None or not decision["message"].strip():
+            raise ValueError("Expected an answer without an instruction")
+        validate_bank_answer_dates(decision["message"], evidence)
+    elif type(amount) is not int or not 1 <= amount <= 9999:
+        raise ValueError("Expected a positive whole AUD amount")
+    return decision
+
+
 async def model_answer(facts: dict, response: dict, accounts: list, config: dict,
-                       capacity: asyncio.Semaphore, message_id: str, context_id: str) -> str:
+                       capacity: asyncio.Semaphore, message_id: str, context_id: str,
+                       posted: list | None, pending: dict | None) -> dict:
     request = None
     headers = {"Authorization": "Bearer " + config["api_key"]} if config["auth_type"] == "bearer" else {}
     record = {"invocationId": str(uuid4()), "a2aMessageId": message_id, "a2aContextId": context_id,
@@ -533,10 +597,15 @@ async def model_answer(facts: dict, response: dict, accounts: list, config: dict
                                    "closingPeriod": statement["statementEndDate"][:7],
                                    "paymentDueDate": statement["dueDate"]} if statement else {},
         }
-        messages = [{"role": "system", "content": BANKING_SYSTEM_PROMPT},
+        if posted is not None:
+            evidence.update(postedCredits=posted, pendingQuote=pending)
+        prompt = BANKING_SYSTEM_PROMPT + (REPAYMENT_PROMPT if posted is not None else ADVICE_PROMPT)
+        messages = [{"role": "system", "content": prompt},
                     {"role": "user", "content": json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))}]
         request = {"model": config["model"], "messages": messages, "stream": False,
                    "max_tokens": config["max_output_tokens"], "temperature": config["temperature"]}
+        if posted is not None:
+            request["response_format"] = {"type": "json_object"}
         if "top_p" in config:
             request["top_p"] = config["top_p"]
         if config["reasoning_effort"]:
@@ -572,13 +641,14 @@ async def model_answer(facts: dict, response: dict, accounts: list, config: dict
         answer = message.get("content")
         if not isinstance(answer, str) or not answer.strip() or len(answer) > 4096:
             raise ValueError("Model answer must contain 1-4096 characters")
-        validate_bank_answer_dates(answer, evidence)
+        decision = bank_decision(answer, evidence)
+        record["action"] = decision["action"]
         usage = provider.get("usage")
         if isinstance(usage, dict):
             record["usage"] = {k: v for k, v in usage.items() if k in
                                {"prompt_tokens", "completion_tokens", "total_tokens"} and type(v) is int}
         record["status"] = "SUCCEEDED"
-        return answer  # Preserve actual prose: no repair, template substitution or business-success override.
+        return decision
     except (httpx.HTTPError, TimeoutError, ValueError, RecursionError) as error:
         record["failureType"] = type(error).__name__
         raise InternalError("Banking model invocation failed; no advice was substituted") from error
@@ -591,22 +661,106 @@ async def model_answer(facts: dict, response: dict, accounts: list, config: dict
         logging.getLogger("uvicorn.error").info("banking_llm_attempt %s", json.dumps(record, ensure_ascii=False))
 
 
+async def handle_payment(decision: dict, customer_message: str, guard: dict, customer_url: str,
+                         info: dict, accounts: list, posted: list, pending: dict | None) -> dict:
+    statement = info["statement"]
+    period = statement.get("statementEndDate", "")[:7]
+    amount = decision["amountAUD"]
+    instant = datetime.fromtimestamp(guard["logicalTimeEpochMs"] / 1000, timezone.utc)
+    if (PAYMENT_MONTHS.get(period) != instant.strftime("%Y-%m")
+            or len(accounts) != 1 or statement.get("accountId") != accounts[0]["accountId"]
+            or not str(accounts[0].get("productCode", "")).startswith("CC")
+            or statement.get("currency") != "AUD" or accounts[0].get("currency") != "AUD"
+            or Decimal(accounts[0].get("balance", "0")) > -amount
+            or Decimal(str(statement.get("closingAmount", 0))) > -amount
+            or any(row["statementPeriod"] == period for row in posted)):
+        return dict(info, message="This payment is unavailable for the selected statement. No new payment was made.")
+
+    proposal = {"statementPeriod": period, "amount": str(amount)}
+    confirmation = f"I confirm payment of AUD {amount} for {period}"
+    if decision["action"] == "QUOTE":
+        return dict(info, proposal=proposal, message=(
+            f'To pay AUD {amount} now for your {period} statement, reply “{confirmation}.” '
+            'No payment has been made.'))
+    # Only a separate, unqualified instruction can authorize this exact proposal.
+    instruction = " ".join(customer_message.split()).removesuffix(".")
+    if pending != proposal or instruction.casefold() != confirmation.casefold():
+        return dict(info, message="I need confirmation of a matching payment proposal. No new payment was made.")
+    try:
+        receipt = await bank_request("POST", customer_url + "/repayments", json={**proposal, "readContext": guard})
+        if receipt != {**proposal, "status": "POSTED"}:
+            raise ValueError("Mismatched repayment receipt")
+    except (httpx.HTTPError, TimeoutError, ValueError, RecursionError) as error:
+        raise InternalError("Payment unverified. Check the bank record before trying again.") from error
+    return {"schemaVersion": REPAYMENT_SCHEMA, "decision": "repayment_posted", "readOnly": False,
+            "statementPeriod": period, "bankingContext": info["bankingContext"], "receipt": receipt,
+            "message": f"The bank has posted AUD {amount} against your {period} card statement."}
+
+
 class BankingAdviceAgent(AgentExecutor):
-    def __init__(self, backend_url: str, binding_key: str, model_config: dict):
+    def __init__(self, backend_url: str, binding_key: str, model_config: dict, repayments: bool):
         self.backend_url = backend_url
         self.binding_key = binding_key
         self.model_config = model_config
         self.capacity = asyncio.Semaphore(model_config["max_concurrency"])
+        self.repayments = repayments
+        self.quotes = OrderedDict()
+        self.replies = OrderedDict()
+        # Serialize a customer's requests without accumulating a lock for each run.
+        self.locks = [asyncio.Lock() for _ in range(32)]
+
+    async def respond(self, context: RequestContext, facts: dict, customer: dict, pending: dict | None) -> dict:
+        customer_url = (self.backend_url + "/api/banking/v1/contexts/" + quote(customer["contextRef"], safe="")
+                        + "/customers/" + quote(customer["subjectRef"], safe=""))
+        response, accounts, posted = await assess_from_backend(customer, customer_url, facts.get("statementPeriod"))
+        if not self.repayments or "readContext" not in customer:
+            posted = None
+        decision = await model_answer(facts, response, accounts, self.model_config, self.capacity,
+                                      context.message.message_id, context.context_id, posted, pending)
+        if decision["action"] == "ANSWER":
+            response["message"] = decision["message"]
+        else:
+            response = await handle_payment(decision, facts["customerMessage"], customer["readContext"],
+                                            customer_url, response, accounts, posted, pending)
+        if response["readOnly"]:
+            response["presentation"] = RESULT_PRESENTATION
+        return response
+
+    async def guarded_response(self, context: RequestContext, facts: dict, customer: dict) -> dict:
+        guard = customer["readContext"]
+        key = (customer["contextRef"], customer["subjectRef"], guard["contextId"])
+        message_id = context.message.message_id
+        digest = sha256(json.dumps(facts, sort_keys=True).encode()).digest()
+        async with self.locks[hash(key) % len(self.locks)]:
+            previous = self.replies.get((key, message_id))
+            if previous:
+                if previous[0] != digest:
+                    raise InvalidParamsError("A message ID cannot be reused with different instructions")
+                return previous[1]
+            # A new request consumes the last proposal, including on a decline or failure.
+            quoted_guard, quoted_id, pending = self.quotes.pop(key, (None, None, None))
+            if quoted_guard != guard or quoted_id == message_id:
+                pending = None
+            response = await self.respond(context, facts, customer, pending)
+            if "proposal" in response:
+                self.quotes[key] = (guard, message_id, response["proposal"])
+                if len(self.quotes) > 128:
+                    self.quotes.popitem(last=False)
+            self.replies[key, message_id] = (digest, response)
+            if len(self.replies) > 256:
+                self.replies.popitem(last=False)
+            return response
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         try:
             facts = extract_request(get_message_text(context.message))
-            response, accounts = await assess_from_backend(facts, self.backend_url, self.binding_key)
+            customer = banking_context(facts, self.binding_key)
         except ValueError as error:
             raise InvalidParamsError(str(error)) from error
-        response["message"] = await model_answer(facts, response, accounts, self.model_config, self.capacity,
-                                                 context.message.message_id, context.context_id)
-        response["presentation"] = RESULT_PRESENTATION
+        if self.repayments and "readContext" in customer:
+            response = await self.guarded_response(context, facts, customer)
+        else:
+            response = await self.respond(context, facts, customer, None)
         await event_queue.enqueue_event(new_text_message(
             json.dumps(response, separators=(",", ":")),
             media_type="text/plain", context_id=context.context_id,
@@ -634,8 +788,12 @@ def create_app(base_url: str | None = None, *, backend_url: str | None = None,
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", binding_key):
         raise ValueError("BANKING_CUSTOMER_BINDING_KEY must be a lowercase registry key")
     model_config = llm_configuration()
-    description = ("Read-only monthly statement advice based on the customer's bank records. "
-                   "Each answer uses only this request and its records. No payments are executed.")
+    mode = os.environ.get("BANKING_SIMULATED_REPAYMENTS", "false").lower()
+    if mode not in {"true", "false"}:
+        raise ValueError("BANKING_SIMULATED_REPAYMENTS must be true or false")
+    repayments = mode == "true"
+    description = ("Monthly statement advice with confirmed fictional repayments on enabled accounts."
+                   if repayments else "Read-only monthly statement advice based on the customer's bank records.")
     input_description = (
         f"Send {INPUT_SCHEMA} JSON text with customerMessage. Astraform supplies trusted "
         "astraformCustomerContexts; the partner retrieves statement data from the bank. "
@@ -657,18 +815,21 @@ def create_app(base_url: str | None = None, *, backend_url: str | None = None,
             id="banking-statement-advice-v1", name="Explain a statement's minimum payment",
             description=input_description + "Returns an LLM-authored message with bank-record classification "
                         "need_information, payment_due or no_payment_due and source statement facts. "
-                        "That classification is not a judgment of answer quality. Advice never executes a payment.",
-            tags=["banking", "statement", "read-only", "sample"],
+                        "The classification describes the statement. "
+                        + ("A separate confirmation can return a simulated repayment receipt."
+                           if repayments else "Advice never executes a payment."),
+            tags=["banking", "statement", "simulated-repayment" if repayments else "read-only", "sample"],
         )],
     )
-    handler = DefaultRequestHandler(BankingAdviceAgent(backend_url, binding_key, model_config), InMemoryTaskStore(), agent_card=card)
+    agent = BankingAdviceAgent(backend_url, binding_key, model_config, repayments)
+    handler = DefaultRequestHandler(agent, InMemoryTaskStore(), agent_card=card)
 
     async def health(_request):
         return JSONResponse({"status": "UP", "agent": "banking-statement-advice-v1",
                              "mode": "bank-backend",
-                             "readOnly": True, "responseMode": "llm", "model": model_config["model"],
+                             "readOnly": not repayments, "responseMode": "llm", "model": model_config["model"],
                              "modelBindingRevision": model_config["binding_revision"],
-                             "conversationMemory": "request-only"})
+                             "conversationMemory": "pending-quote" if repayments else "request-only"})
 
     return Starlette(routes=[Route("/health", health), *create_agent_card_routes(card),
                              *create_jsonrpc_routes(handler, rpc_url="/a2a")])

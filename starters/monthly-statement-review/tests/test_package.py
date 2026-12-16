@@ -110,6 +110,15 @@ class BankingStarterPackageTest(unittest.TestCase):
         self.assertEqual(json.loads((STARTER / "scenario.json").read_text()),
                          json.loads((bundle / "scenario.json").read_text()))
         self.assertFalse((bundle / "RELEASE-NOTES.md").exists())
+        self.assertEqual((STARTER / "review.py").read_bytes(), (bundle / "review.py").read_bytes())
+        config = json.loads((bundle / "starter-config.json").read_text())
+        self.assertIn("decisionSchedule", config["requiredCustomerSdkCapabilities"])
+        self.assertIn("decisionSchedule", config["requiredPlatformCapabilities"])
+        self.assertIn('BANKING_SIMULATED_REPAYMENTS: "true"', (bundle / "compose.yaml").read_text())
+        result = subprocess.run([sys.executable, "-I", "review.py", "--help"],
+                                cwd=bundle, capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("--check-answers", result.stdout)
 
     def test_other_scenarios_or_providers_are_refused_before_image_checks(self):
         with patch.object(packager.subprocess, "check_output") as docker:
@@ -362,7 +371,7 @@ class BankingStarterPackageTest(unittest.TestCase):
     def test_image_customer_imports_with_only_its_local_evidence_reader(self):
         standalone = Path(self.temporary.name) / "standalone-image-files"
         standalone.mkdir()
-        for name in ("run-customer.py", "customer-run-evidence.py"):
+        for name in ("run-customer.py", "customer-run-evidence.py", "review.py"):
             shutil.copyfile(STARTER / name, standalone / name)
         result = subprocess.run([sys.executable, "-B", "run-customer.py", "--help"],
                                 cwd=standalone, capture_output=True, text=True)

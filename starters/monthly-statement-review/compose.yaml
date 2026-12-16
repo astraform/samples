@@ -42,6 +42,7 @@ services:
       bank:
         condition: service_healthy
     environment:
+      BANKING_SIMULATED_REPAYMENTS: "true"
       BANKING_ADVICE_AGENT_URL: http://${COMPOSE_PROJECT_NAME}-advice:8099
       BANKING_BACKEND_URL: http://${COMPOSE_PROJECT_NAME}-bank:${BANKING_SERVICE_PORT:-8094}
       BANKING_CUSTOMER_BINDING_KEY: banking
