@@ -345,8 +345,11 @@ class ExportTest(unittest.TestCase):
         self.archive = self.output / "evidence.zip"
         self.enterContext(redirect_stdout(io.StringIO()))
 
-    def export(self, *, damaged=False, **options):
+    def export(self, *, damaged=False, customer=None, goal="ACHIEVED", **options):
         run, events = quarter(**options)
+        if customer:
+            run["metadata"]["coordinationPlan"]["facts"] = {"customerName": customer}
+        run["metadata"]["nativeProgress"]["goal"]["status"] = goal
         files = {"run.json": json.dumps(run),
                  "events.jsonl": "\n".join(json.dumps(event) for event in events)}
         hashes = {name: "sha256:" + hashlib.sha256(content.encode()).hexdigest() for name, content in files.items()}
@@ -357,6 +360,70 @@ class ExportTest(unittest.TestCase):
                 bundle.writestr(name, body)
             bundle.writestr("checksums.json", json.dumps(hashes))
         return run
+
+    def saved_customer(self, **options):
+        folder = self.output / "avery"
+        folder.mkdir()
+        self.archive = folder / "evidence.zip"
+        person = {"name": "Avery", "persona": "Careful", "goal": "Check the bills", "tone": "neutral"}
+        self.export(customer=person["name"], **options)
+        session = {"bankBase": "http://demo-bank:8094", "contextRef": "quarter", "subjectRef": "customer-a",
+                   "scenario": {
+            "profile": "avery", "catalogDraftRequest": {"draft": {"role": "I am Careful", "goals": ["Check the bills"]}},
+            "launchRequestTemplate": {"requestId": "request", "facts": {"customerName": "Avery"},
+                                      "initialAgentState": {"preferences": {"tone": "neutral"}}}}}
+        (folder / "session.json").write_text(json.dumps(session))
+        (folder / "launch.json").write_text(json.dumps({"requestId": "request", "runId": "run"}))
+        return {"avery": person}
+
+    def test_compare_reads_original_export_and_does_not_require_payments(self):
+        customers = self.saved_customer()
+        (self.archive.parent / "review.json").write_text('{"records":"INCOMPLETE"}')
+        with redirect_stdout(io.StringIO()) as result:
+            self.assertTrue(review.compare(self.output, customers, "http://demo-bank:8094"))
+        self.assertIn("0/0 0.00 1600.00 64.00 PASS", " ".join(result.getvalue().split()))
+        self.export(customer="Avery", payments=(400, 950))
+        with redirect_stdout(io.StringIO()) as result:
+            self.assertTrue(review.compare(self.output, customers, "http://demo-bank:8094"))
+        self.assertIn("0/0 1350.00 250.00 10.00 PASS", " ".join(result.getvalue().split()))
+        self.export(customer="Avery", damaged=True)
+        self.assertFalse(review.compare(self.output, customers, "http://demo-bank:8094"))
+
+    def test_compare_rejects_wrong_identity_and_continues_past_missing_reports(self):
+        customers = self.saved_customer()
+        (self.output / "sam").mkdir()
+        (self.output / "sam/session.json").write_text("{}")
+        roster = {"sam": {}, "alex": {}, **customers}
+        with redirect_stdout(io.StringIO()) as result:
+            self.assertFalse(review.compare(self.output, roster, "http://demo-bank:8094"))
+        for code in ("NO REPORT", "NOT RUN", "PASS"):
+            self.assertIn(code, result.getvalue())
+        self.export(customer="Morgan")
+        self.assertFalse(review.compare(self.output, customers, "http://demo-bank:8094"))
+        self.export(customer="Avery")
+        other = {"avery": {**customers["avery"], "goal": "Another goal"}}
+        self.assertFalse(review.compare(self.output, other, "http://demo-bank:8094"))
+        (self.archive.parent / "launch.json").write_text('{"requestId":"another","runId":"run"}')
+        self.assertFalse(review.compare(self.output, customers, "http://demo-bank:8094"))
+
+    def test_compare_rejects_a_different_bank_and_continues_past_missing_goals(self):
+        customers = self.saved_customer()
+        self.assertFalse(review.compare(self.output, customers, "http://other-bank:8094"))
+        path = self.archive.parent / "session.json"
+        session = json.loads(path.read_text())
+        session["scenario"]["catalogDraftRequest"]["draft"]["goals"] = []
+        path.write_text(json.dumps(session))
+        with redirect_stdout(io.StringIO()) as result:
+            self.assertFalse(review.compare(self.output, {**customers, "jo": {}}, "http://demo-bank:8094"))
+        self.assertIn("INVALID", result.getvalue())
+        self.assertIn("NOT RUN", result.getvalue())
+
+    def test_compare_does_not_confuse_matched_records_with_a_completed_goal(self):
+        customers = self.saved_customer(goal="HORIZON_REACHED", months=())
+        with redirect_stdout(io.StringIO()) as result:
+            self.assertFalse(review.compare(self.output, customers, "http://demo-bank:8094"))
+        for text in ("HORIZON_REACHED", "MATCH", "FAIL"):
+            self.assertIn(text, result.getvalue())
 
     def test_checking_words_is_separate_from_matching_records(self):
         self.export()

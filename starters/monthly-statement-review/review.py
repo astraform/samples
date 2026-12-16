@@ -338,6 +338,62 @@ def review(archive, expected_run=None):
         raise ValueError("Cannot verify this export. Use the original evidence.zip for the first-quarter scenario.") from None
 
 
+def saved_review(folder, customer_id, person, bank):
+    """Reconcile the original export, even if review.json is stale or missing."""
+    def read(name):
+        return json.loads((folder / name).read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+
+    session, launch = read("session.json"), read("launch.json")
+    scenario = session["scenario"]
+    template = scenario["launchRequestTemplate"]
+    draft = scenario["catalogDraftRequest"]["draft"]
+    require(session["bankBase"] == bank and isinstance(draft["goals"], list) and draft["goals"])
+    require(scenario["profile"] == customer_id and person["name"] == template["facts"]["customerName"]
+            and draft["goals"][-1] == person["goal"] and draft["role"].endswith(" " + person["persona"])
+            and template["initialAgentState"]["preferences"]["tone"] == person["tone"]
+            and launch["requestId"] == template["requestId"] and launch["runId"])
+    run, events = load_export(folder / "evidence.zip", launch["runId"])
+    plan = run["metadata"]["coordinationPlan"]
+    context, = plan["toolContexts"]
+    require(in_scope(context, session) and plan["facts"]["customerName"] == person["name"]
+            and plan.get("decisionSchedule") == template.get("decisionSchedule"))
+    return assess(run, events)
+
+
+def compare(runs, customers, bank):
+    """Read one export at a time. A reconciled quarter need not include any payment."""
+    def money(value):
+        return "—" if value is None else f"{amount(value):.2f}"
+
+    print(f"{'Customer':<14} {'Platform':<11} {'March goal':<16} {'Records':<11} "
+          f"{'Check-ins':<10} {'Paid AUD':>9} {'March owed':>11} {'Minimum':>9}  Check")
+    passed = True
+    for key, person in customers.items():
+        folder = runs / key
+        if not (folder / "evidence.zip").is_file():
+            status = "NO REPORT" if (folder / "session.json").exists() else "NOT RUN"
+            print(f"{key:<14} {status}")
+            passed = False
+            continue
+        try:
+            report = saved_review(folder, key, person, bank)
+            months = report["months"]
+            payments = [months[period]["payment"] for period in BUDGETS]
+            paid = (None if any(p["status"] == "UNVERIFIED" for p in payments)
+                    else str(sum(amount(p.get("amount", 0)) for p in payments)))
+            march = months["2026-03"]
+            check_ins = f"{len(report['checkIns'])}/{report['scheduled']}"
+            ok = report["records"] == "MATCH" and report["goal"] == "ACHIEVED" and report["finished"]
+            print(f"{key:<14} {report['platform']:<11} {report['goal'] or '—':<16} {report['records']:<11} "
+                  f"{check_ins:<10} {money(paid):>9} {money(march.get('owed')):>11} {money(march.get('minimum')):>9}  "
+                  f"{'PASS' if ok else 'FAIL'}")
+            passed = passed and ok
+        except (BadZipFile, OSError, KeyError, TypeError, AttributeError, ValueError, InvalidOperation, RecursionError):
+            print(f"{key:<14} INVALID — check the original session, launch and evidence.zip")
+            passed = False
+    return passed
+
+
 def show(report):
     print(f"Platform {report['platform']} | March reply goal {report['goal']} | Stop {report['stopReason']}")
     print(f"Customer {report['customer'] or '—'} | Last decision {report['lastDecision']} "

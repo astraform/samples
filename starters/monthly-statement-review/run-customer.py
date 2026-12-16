@@ -4,11 +4,12 @@ import argparse
 import importlib.util
 import json
 import math
+import random
 import re
 import sys
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -27,10 +28,16 @@ from astraform_platform_client.api.simulation_events_api import SimulationEvents
 from astraform_platform_client.models.agent_journey_goal_completion_policy import AgentJourneyGoalCompletionPolicy
 
 
-_evidence_path = Path(__file__).resolve().with_name("customer-run-evidence.py")
-_evidence_spec = importlib.util.spec_from_file_location("astraform_customer_run_evidence", _evidence_path)
-evidence = importlib.util.module_from_spec(_evidence_spec)
-_evidence_spec.loader.exec_module(evidence)
+def _sibling(name):
+    path = Path(__file__).resolve().with_name(name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+customers = _sibling("customers")
+evidence = _sibling("customer-run-evidence")
 
 
 def bank_request(method, url, body=None):
@@ -45,36 +52,46 @@ def bank_request(method, url, body=None):
                          "Check the bank service and seed configuration before retrying.") from None
 
 
-def _retryable_discovery(error):
-    # The Dashboard wraps the capability endpoint's error document in a string.
+def _retryable_preflight(error, *, discovery):
+    if error.status != 503:
+        return False
+    # Journey preflight returns a typed code and message. Discovery wraps the error
+    # document in a string. Check the original body for an explicit retry refusal.
+    code = getattr(error.data, "code", None)
     try:
-        detail = json.loads(error.body)
-        if isinstance(detail, dict) and isinstance(detail.get("error"), str):
-            detail = json.loads(detail["error"])
+        detail = json.loads(error.body) if error.body is not None else {"code": code}
+        if isinstance(detail, dict) and "error" in detail:
+            if detail.get("retryable", True) is not True or "code" in detail:
+                return False
+            detail = detail["error"]
+            if isinstance(detail, str):
+                detail = json.loads(detail)
     except (TypeError, ValueError):
         return False
-    return (isinstance(detail, dict) and detail.get("retryable") is True
-            and detail.get("code") == "MCP_CAPABILITIES_UNAVAILABLE")
+    if not isinstance(detail, dict) or detail.get("retryable", not discovery) is not True:
+        return False
+    if code is not None and code != detail.get("code"):
+        return False
+    allowed = ("MCP_CAPABILITIES_UNAVAILABLE", "MCP_TOOL_CAPACITY_UNAVAILABLE",
+               "MCP_TOOL_TRANSPORT_UNAVAILABLE", "AGENT_RUNTIME_UNAVAILABLE")
+    if not discovery:
+        allowed += ("AGENT_RUNTIME_EVENT_TIMEOUT", "NATIVE_DOMAIN_CAPABILITIES_UNAVAILABLE",
+                    "NATIVE_DOMAIN_CAPACITY_UNAVAILABLE", "NATIVE_DOMAIN_PROVIDER_UNAVAILABLE")
+    return detail.get("code") in allowed
 
 
 def _preflight(operation, *, discovery):
-    try:
-        return operation()
-    except ApiException as error:
-        if error.status != 503:
-            raise
-        if discovery:
-            if not _retryable_discovery(error):
+    # Only repeat a capability read or the exact saved Journey request after a
+    # recognised preflight rejection. Stagger retries across available slots.
+    for delay in (5, 10, None):
+        try:
+            return operation()
+        except ApiException as error:
+            if delay is None or not _retryable_preflight(error, discovery=discovery):
                 raise
-        elif getattr(error.data, "code", None) not in {
-                "AGENT_RUNTIME_EVENT_TIMEOUT", "MCP_CAPABILITIES_UNAVAILABLE",
-                "NATIVE_DOMAIN_CAPABILITIES_UNAVAILABLE", "NATIVE_DOMAIN_PROVIDER_UNAVAILABLE",
-                "AGENT_RUNTIME_UNAVAILABLE"}:
-            raise
-    step = "MCP discovery" if discovery else "Journey preflight"
-    print(f"{step} temporarily unavailable (HTTP 503). Retrying the same request once.", file=sys.stderr)
-    time.sleep(5)
-    return operation()
+        step = "MCP discovery" if discovery else "Journey preflight"
+        print(f"{step} temporarily unavailable (HTTP 503). Retrying the same request.", file=sys.stderr)
+        time.sleep(random.uniform(delay * 0.75, delay))
 
 
 def _bind_launch(template, context, subject):
@@ -98,49 +115,26 @@ def _select_revision(request, definition, published):
                     "catalogDefinitionDigest": published["catalogDefinitionDigest"]})
 
 
-def configure_quarter(sample, profile, check_ins):
-    """Resolve the selected personality and two neutral decision opportunities before seeding."""
-    if "customerProfiles" not in sample:
-        if profile is not None or check_ins is not None:
+def _load_scenario(path, profile, check_ins):
+    data = path.read_bytes()
+    digest = os.environ.get("BANKING_SCENARIO_SHA256")
+    payload = os.environ.get("BANKING_CUSTOMER_JSON")
+    if (digest or payload) and (not payload or sha256(data).hexdigest() != digest):
+        raise ValueError("Use the original scenario.json and selected customer for this run")
+    sample = json.loads(data.decode("utf-8"))
+    if sample.get("bankCustomerSeed", {}).get("quarterActivity") is not True:
+        if payload or profile is not None or check_ins is not None:
             raise ValueError("--profile and --check-ins require the quarterly scenario")
-        return
-    profiles = sample.pop("customerProfiles")
-    default = sample.pop("defaultProfile", None)
-    selected = profile if profile is not None else default
-    if not isinstance(profiles, dict) or not isinstance(selected, str) or selected not in profiles:
-        raise ValueError("Select a customer in scenario.json customerProfiles")
-    person = profiles[selected]
-    if not isinstance(person, dict) or any(not isinstance(person.get(key), str) or not person[key].strip()
-                                          for key in ("name", "tone", "outlook", "goal")):
-        raise ValueError("Each customer needs a name, tone, outlook and goal")
-    sample["profile"] = selected
-    catalog = sample["catalogDraftRequest"]
-    catalog["displayName"] = f"{person['name']} — {catalog['displayName']}"
-    draft = catalog["draft"]
-    draft["role"] = f"My name is {person['name']}. {draft['role']} {person['outlook']}"
-    # Keep the shared end-of-quarter goal at the index selected by completionPolicy.
-    draft["goals"].append(person["goal"])
-    launch = sample["launchRequestTemplate"]
-    launch["facts"]["customerName"] = person["name"]
-    launch.setdefault("initialAgentState", {}).setdefault("preferences", {})["tone"] = person["tone"]
-
-    if "decisionSchedule" in launch:
-        raise ValueError("Use checkInDaysBeforeDue instead of a second decisionSchedule")
-    days = sample.get("checkInDaysBeforeDue")
-    if check_ins is not None:
-        days = None if check_ins == "off" else int(check_ins)
-    if days is not None and (type(days) is not int or not 1 <= days <= 12):
-        raise ValueError("checkInDaysBeforeDue must be null or an integer from 1 to 12")
-    sample["checkInDaysBeforeDue"] = days
-    if days is not None:
-        # The two bills due within this quarter have deadlines exactly four weeks apart.
-        first = datetime(2026, 2, 14, tzinfo=timezone.utc) - timedelta(days=days)
-        launch["decisionSchedule"] = {
-            "scheduleId": "check-in",
-            "firstOccurrenceEpochMs": int(first.timestamp()) * 1000,
-            "intervalMs": 28 * 86_400_000,
-            "maxOccurrences": 2,
-        }
+        return sample
+    if payload:
+        roster = customers.selected_customer(payload, profile)
+    else:
+        source = path.with_name("customers.json")
+        if not source.exists():
+            source = Path(__file__).resolve().with_name("customers.json")
+        roster, _ = customers.load_customers(source)
+    customers.configure_quarter(sample, profile, check_ins, roster)
+    return sample
 
 
 def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=None):
@@ -152,8 +146,7 @@ def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=N
     context = os.environ.get("BANKING_CONTEXT_REF", "bank-statement-" + uuid4().hex)
     subject = os.environ.get("BANKING_SUBJECT_REF", "customer-a")
     sample_path = Path(os.environ.get("BANKING_SAMPLE_FILE", directory / "scenario.json"))
-    sample = json.loads(sample_path.read_text())
-    configure_quarter(sample, profile, check_ins)
+    sample = _load_scenario(sample_path, profile, check_ins)
     template = sample["launchRequestTemplate"]
     if "domainId" in template:
         domain_id = template["domainId"]
@@ -205,21 +198,10 @@ def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=N
         output.mkdir(parents=True, exist_ok=True)
         if any(output.iterdir()):
             raise ValueError("Launch output directory is not empty; inspect the existing run or choose a new directory")
-        # Persist operation identities before the first write. A transport error must not
-        # cause this helper to generate a replacement customer or simulation.
-        with (output / "session.json").open("x", encoding="utf-8") as record:
-            json.dump({"apiBase": api, "bankBase": bank, "contextRef": context,
-                       "subjectRef": subject, "scenario": sample}, record, indent=2)
-            record.write("\n")
-        evidence.save(output, "bank-seed-request.json", {"contextRef": context, "subjectRef": subject, "body": seed})
-    seeded = bank_request("PUT", bank + "/api/banking/v1/contexts/" + quote(context, safe="")
-            + "/customers/" + quote(subject, safe=""), seed)
-    evidence.save(output, "bank-seed-response.json", seeded)
 
     events = SimulationEventsApi(client)
     capabilities = json.loads(_preflight(lambda: events.inspect_public_customer_mcp_capabilities(
         binding, _request_timeout=60.0), discovery=True).to_json())
-    evidence.save(output, "capabilities.json", capabilities)
     descriptors = [tool for tool in capabilities["tools"] if tool.get("name") == "get_customer_accounts"]
     if len(descriptors) != 1 or capabilities.get("bindingKey") != binding:
         raise ValueError("Expected one get_customer_accounts descriptor for the configured MCP binding")
@@ -235,6 +217,20 @@ def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=N
     grant = {"kind": "MCP", "toolName": descriptor["name"], "maxCalls": max_calls,
              **{key: capabilities[key] for key in binding_fields},
              **{key: descriptor[key] for key in descriptor_fields}}
+
+    if output is not None:
+        # Persist operation identities before the first write. A transport error must not
+        # cause this helper to generate a replacement customer or simulation.
+        with (output / "session.json").open("x", encoding="utf-8") as record:
+            json.dump({"apiBase": api, "bankBase": bank, "contextRef": context,
+                       "subjectRef": subject, "scenario": sample}, record, indent=2)
+            record.write("\n")
+        evidence.save(output, "capabilities.json", capabilities)
+        evidence.save(output, "bank-seed-request.json", {"contextRef": context, "subjectRef": subject, "body": seed})
+    seeded = bank_request("PUT", bank + "/api/banking/v1/contexts/" + quote(context, safe="")
+            + "/customers/" + quote(subject, safe=""), seed)
+    evidence.save(output, "bank-seed-response.json", seeded)
+
     catalog["draft"]["tools"] = [grant]
     launch_request = _bind_launch(template, context, subject)
     if prepare_only:
@@ -313,7 +309,7 @@ def _submit_launch(client, api, output, launch_request):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", help="Customer in scenario.json (proactive, cautious, forgetful, financially-stressed or sceptical)")
+    parser.add_argument("--profile", help="Customer ID from customers.json (defaults to the first entry)")
     parser.add_argument("--check-ins", choices=["off", *map(str, range(1, 13))], metavar="off|DAYS",
                         help="Check in 1–12 days before each in-quarter deadline or turn off (default from scenario.json)")
     parser.add_argument("--output", type=Path, help="Save requests and evidence; use an empty directory for a new launch")

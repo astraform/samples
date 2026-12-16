@@ -31,6 +31,7 @@ class BankingStarterPackageTest(unittest.TestCase):
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(destination + "\n")
+        shutil.copyfile(STARTER / "customers.json", self.root / packager.FILES["customers.json"])
         self.scenario = {"launchRequestTemplate": {"completionPolicy": {"mode": "GOAL"}}}
         (self.root / packager.FILES["scenario.json"]).write_text(json.dumps(self.scenario))
         (self.root / packager.FILES["scenario.json"]).with_name("private.env").write_text("DO_NOT_DISTRIBUTE=secret\n")
@@ -110,7 +111,9 @@ class BankingStarterPackageTest(unittest.TestCase):
         self.assertEqual(json.loads((STARTER / "scenario.json").read_text()),
                          json.loads((bundle / "scenario.json").read_text()))
         self.assertFalse((bundle / "RELEASE-NOTES.md").exists())
-        self.assertEqual((STARTER / "review.py").read_bytes(), (bundle / "review.py").read_bytes())
+        for name in ("review.py", "customers.py", "customers.json"):
+            self.assertEqual((STARTER / name).read_bytes(), (bundle / name).read_bytes())
+        self.assertNotIn("customerProfiles", json.loads((bundle / "scenario.json").read_text()))
         config = json.loads((bundle / "starter-config.json").read_text())
         self.assertIn("decisionSchedule", config["requiredCustomerSdkCapabilities"])
         self.assertIn("decisionSchedule", config["requiredPlatformCapabilities"])
@@ -119,6 +122,18 @@ class BankingStarterPackageTest(unittest.TestCase):
                                 cwd=bundle, capture_output=True, text=True)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("--check-answers", result.stdout)
+
+    def test_no_archive_or_image_checks_without_usable_customers(self):
+        roster = self.root / packager.FILES["customers.json"]
+        roster.unlink()
+        with patch.object(packager.subprocess, "check_output") as docker:
+            for value in (None, "{}", '{"sam":{"persona":"Curious"}}'):
+                if value is not None:
+                    roster.write_text(value)
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    packager.package("v0.0.0-local", self.images, self.output, True, bank="java")
+            docker.assert_not_called()
+        self.assertFalse(self.output.exists())
 
     def test_other_scenarios_or_providers_are_refused_before_image_checks(self):
         with patch.object(packager.subprocess, "check_output") as docker:
@@ -371,7 +386,7 @@ class BankingStarterPackageTest(unittest.TestCase):
     def test_image_customer_imports_with_only_its_local_evidence_reader(self):
         standalone = Path(self.temporary.name) / "standalone-image-files"
         standalone.mkdir()
-        for name in ("run-customer.py", "customer-run-evidence.py", "review.py"):
+        for name in ("run-customer.py", "customer-run-evidence.py", "customers.py", "review.py"):
             shutil.copyfile(STARTER / name, standalone / name)
         result = subprocess.run([sys.executable, "-B", "run-customer.py", "--help"],
                                 cwd=standalone, capture_output=True, text=True)
@@ -388,6 +403,8 @@ class BankingStarterInitializationTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "starter"
         (self.root / "models").mkdir(parents=True)
+        for name in ("customers.py", "customers.json", "scenario.json"):
+            shutil.copyfile(STARTER / name, self.root / name)
         self.platform = Path(temporary.name) / "platform"
         (self.platform / "private").mkdir(parents=True)
         (self.platform / ".env").write_text("COMPOSE_PROJECT_NAME=astraform-trial\n")
@@ -408,6 +425,16 @@ class BankingStarterInitializationTest(unittest.TestCase):
             template = STARTER / f"models/{profile}.env.example"
             (self.root / "models" / template.name).write_bytes(template.read_bytes())
         self.enterContext(patch.object(self.initializer, "ROOT", self.root))
+
+    def test_single_statement_remains_available_through_advanced_compose(self):
+        shutil.copyfile(STARTER / "sample-configuration.json", self.root / "scenario.json")
+        self.initializer.initialize(self.platform, "ollama")
+        with patch.object(self.initializer, "compose", return_value=0) as compose:
+            with self.assertRaisesRegex(ValueError, "quarterly"):
+                self.initializer.starter(["run", "all"])
+            args = ["run", "--rm", "customer", "--output", "/runs/single", "--wait"]
+            self.assertEqual(0, self.initializer.starter(args))
+            compose.assert_called_once_with(args)
 
     def test_initialization_preserves_runtime_file_and_refuses_duplicate_configuration(self):
         inode = self.runtime.stat().st_ino

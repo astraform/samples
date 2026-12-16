@@ -10,11 +10,15 @@ to build the complete example. The agent, [launcher](../../starters/monthly-stat
 and bank live under three directories with the same scenario name.
 
 The [default scenario](../../starters/monthly-statement-review/scenario.json)
-offers five customer profiles and optional check-ins during a quarter.
+uses the [customer personas and goals](../../starters/monthly-statement-review/customers.json)
+and optional check-ins during a quarter. [Compare the customers](../../starters/monthly-statement-review/README.md#compare-customers)
+to see how confirmed credits change their next bills.
 To focus on one upcoming statement and the customer's credit limit, use the
 [alternate configuration](../../starters/monthly-statement-review/sample-configuration.json)
 in place of `scenario.json` in a fresh source copy before building. This
 variant keeps the account read-only and permits earlier completion.
+Use the advanced `./starter.sh run --rm customer --output /runs/single --wait`
+for this variant. Customer batches and quarterly comparisons require the default scenario.
 
 ## How advice works
 

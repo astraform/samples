@@ -3,8 +3,10 @@
 Can your bank’s AI explain a changing bill, respect a declined proposal
 and recognise a payment that has already posted?
 
-Astraform simulates one customer from 15 January through 2 April 2026.
-You choose their personality and when they get a chance to reconsider.
+Astraform simulates each customer from 15 January through 2 April 2026.
+Run one customer or compare the whole group. Each gets an independent
+account with the same starting balance. You choose their personality, goal
+and when they get a chance to reconsider.
 The customer decides what to do. Your bank’s AI answers questions and can
 ask the demo bank to post a confirmed fictional payment.
 
@@ -25,7 +27,9 @@ Keep it on a private network and use fictional records only.
 
 ## Prepare the workspace
 
-Use Docker Engine or Docker Desktop with Compose v2 and Python 3.10 or later.
+Use a Linux, macOS or WSL shell with Docker Compose v2 and Python 3.10 or later.
+Build from source for the customer commands below. Earlier downloads
+include their own instructions.
 Extract a fresh [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
 Follow its guide to configure the customer model and embeddings. Leave Platform
 stopped while you connect the starter. Keep the model binding `local-customer`.
@@ -73,6 +77,81 @@ On Linux, use `sha256sum -c` if needed. Follow the guide included with that
 archive. Keep `bundle-manifest.json`, `image-lock.json`, `release.env` and
 `starter-config.json` in place.
 
+## Choose a customer and check-ins
+
+Avery is the first supplied customer. Each run starts with the same AUD 3,000
+card limit, AUD 1,200 debt and no issued statements. All five customers
+know they can ask the bank’s AI in chat to explain a statement or make a
+payment. Each decides whether to ask and whether to confirm a proposal.
+The profiles vary their priorities and tone.
+
+| ID | Customer | What matters to them |
+| --- | --- | --- |
+| `avery` | Avery | Handle bills early and reduce debt. |
+| `casey` | Casey | Check dates and amounts and avoid paying twice. |
+| `sam` | Sam | Keep track of plans and completed tasks while juggling other commitments. |
+| `morgan` | Morgan | Stay current while keeping cash for essentials. |
+| `riley` | Riley | Reconcile the figures and question inconsistencies. |
+
+Before running `init.py`, open `customers.json` in the generated starter
+directory. Keep the defaults or replace the file with your own fictional
+customers. For example, these customers have different priorities.
+
+```json
+{
+  "kai": {
+    "persona": "I check the statement carefully and prefer written confirmation.",
+    "goal": "Understand what I owe and avoid paying twice."
+  },
+  "jo": {
+    "persona": "I keep a cash reserve because my income varies.",
+    "goal": "Cover the minimum due while keeping money for essentials."
+  }
+}
+```
+
+Each entry needs a `persona` and a `goal`. The optional `name` defaults to
+the title-cased ID and `tone` defaults to `neutral`. Use at least one customer.
+Choose unique IDs of 1–115 lowercase letters or digits. Hyphens and underscores
+are allowed after the first character. Reserve `all` for the batch command.
+Keep the name on one line, the name and persona together within 213 characters,
+the goal within 1,000 and the tone within 255. The first entry is the default
+for the advanced SDK launcher.
+
+In `scenario.json`, set `checkInDaysBeforeDue` to 1–12 or `null` to disable
+check-ins. Keep the shared account, dates and quarterly completion rule.
+For a slow model, consider increasing
+`launchRequestTemplate.completionPolicy.maxWallTimeMs` from `600000` to
+`7200000` before setup. Keep both files unchanged after setup. To change
+the group or shared scenario, use fresh starter and Platform directories.
+
+| Statement | Issued | Purchases added at close | Customer funds | Check-in by default | Due |
+| --- | --- | --- | --- | --- | --- |
+| January | 1 Feb | None | Up to AUD 400 | 13 Feb | 14 Feb |
+| February | 1 Mar | AUD 150 | Up to AUD 1,000 | 13 Mar | 14 Mar |
+| March | 1 Apr | AUD 250 | Available after the review | None | 14 Apr |
+
+A check-in gives the customer time to reconsider, even if they have
+already paid. It sends no payment instruction. Use `--check-ins 7` for
+7 February and 7 March, or `--check-ins off` to keep just the regular
+statement events. Values 1–12 are days before each in-quarter deadline.
+Dates use UTC. The March bill falls due after the simulation ends.
+
+The bank sets the minimum at 4% of the closing debt. For example, a
+confirmed AUD 400 payment against January leaves AUD 800. February adds
+AUD 150, so the next statement shows AUD 950 owed and AUD 38 due at a
+minimum. Without that credit, it shows AUD 1,350 and AUD 54. The example
+excludes interest and fees.
+
+The customer can read the latest statement snapshot using
+`get_customer_accounts`. Only the bank handles payments. A proposal
+changes nothing. The bank’s AI needs a separate reply using the confirmation
+sentence in its proposal before it can post a credit. The bank allows one whole-dollar
+payment per January or February statement during the following month.
+Its live balance updates immediately. The customer’s account snapshot
+includes the credit at the next close. The customer’s budgets are goals,
+so the review checks whether they stayed within them.
+
 ## Connect the bank and configure the partner model
 
 From the generated or extracted starter, replace the example Platform path with
@@ -116,6 +195,30 @@ Change `BANKING_LLM_BINDING_REVISION` and match the new value in Platform's
 Check both timeouts and recreate `advice` and `agent-runtime`. Follow the
 Platform guide for customer model revisions.
 
+### Optional parallel runs
+
+Each customer can make multiple model and embedding requests. Start with
+one at a time. For up to five active customers, check your provider limits
+and available memory. Before startup, set `BANKING_LLM_MAX_CONCURRENCY=5`
+in the starter's `private/partner.env` and adjust these settings in
+Platform's `private/model.env` if you want five requests to run together.
+
+```dotenv
+AGENT_RUNTIME_WORKER_CONCURRENCY=5
+AGENT_RUNTIME_MODEL_MAX_CONCURRENCY=5
+AGENT_MEMORY_SEMANTIC_EMBEDDING_CONCURRENCY=5
+```
+
+For five simultaneous account lookups and statement operations, set both
+limits in Platform’s `private/runtime.properties` before startup. A busy
+service can reject requests. Lower the batch limit if the bank cannot
+handle five at once.
+
+```properties
+simulation.event.runtime.mcp.max-concurrency=5
+simulation.event.runtime.domain.max-concurrency=5
+```
+
 ## Start the services
 
 Use the same shell where you set `platform`. For a downloaded starter, run
@@ -137,100 +240,66 @@ take a minute or more to load. Check `./starter.sh ps` and
 `./starter.sh logs --tail 100 bank advice`. Once the bank is healthy,
 repeat `./starter.sh up -d --wait` if needed. Health checks do not call a model.
 
-## Choose a customer and check-ins
+## Run one customer or the group
 
-The default customer is Avery. Each run starts with the same AUD 3,000
-card limit, AUD 1,200 debt and no issued statements. All five customers
-know they can ask the bank’s AI in chat to explain a statement or make a
-payment. Each decides whether to ask and whether to confirm a proposal.
-The profiles vary their priorities and tone.
-
-| `--profile` | Customer | What matters to them |
-| --- | --- | --- |
-| `proactive` | Avery | Handle bills early and reduce debt. |
-| `cautious` | Casey | Check dates and amounts and avoid paying twice. |
-| `forgetful` | Sam | Keep track of plans and completed tasks while juggling other commitments. |
-| `financially-stressed` | Morgan | Stay current while keeping cash for essentials. |
-| `sceptical` | Riley | Reconcile the figures and question inconsistencies. |
-
-| Statement | Issued | Purchases added at close | Customer funds | Check-in by default | Due |
-| --- | --- | --- | --- | --- | --- |
-| January | 1 Feb | None | Up to AUD 400 | 13 Feb | 14 Feb |
-| February | 1 Mar | AUD 150 | Up to AUD 1,000 | 13 Mar | 14 Mar |
-| March | 1 Apr | AUD 250 | Available after the review | None | 14 Apr |
-
-A check-in gives the customer time to reconsider, even if they have
-already paid. It sends no payment instruction. Use `--check-ins 7` for
-7 February and 7 March, or `--check-ins off` to keep just the regular
-statement events. Values 1–12 are days before each in-quarter deadline.
-Dates use UTC. The March bill falls due after the simulation ends.
-
-The bank sets the minimum at 4% of the closing debt. For example, a
-confirmed AUD 400 payment against January leaves AUD 800. February adds
-AUD 150, so the next statement shows AUD 950 owed and AUD 38 due at a
-minimum. Without that credit, it shows AUD 1,350 and AUD 54. The example
-excludes interest and fees.
-
-The customer can read the latest statement snapshot using
-`get_customer_accounts`. Only the bank handles payments. A proposal
-changes nothing. The bank’s AI needs a separate reply using the confirmation
-sentence in its proposal before it can post a credit. The bank allows one whole-dollar
-payment per January or February statement during the following month.
-Its live balance updates immediately. The customer’s account snapshot
-includes the credit at the next close. The customer’s budgets are goals,
-so the review checks whether they stayed within them.
-
-### Adjust the defaults
-
-In `scenario.json`, choose a `defaultProfile`, edit `customerProfiles`
-or set `checkInDaysBeforeDue` to an integer from 1 to 12 or `null` for off.
-Command-line selections affect only the new run. The launcher adds one
-profile to `catalogDraftRequest.draft`, resolves the read-only MCP grant
-and sets a native `decisionSchedule` when check-ins are enabled. It saves
-the selection in `session.json`.
-
-Keep the supplied account, amounts and dates for the built-in review.
-The bank seed and `launchRequestTemplate` must start at the same
-`logicalTimeEpochMs`. Leave placeholder IDs intact. The customer stays
-eligible for events through 2 April, even after finishing an earlier
-conversation. The scenario allows up to 12 partner interactions, 20
-customer decisions and 3 repeated exchanges.
-
-The default 10-minute wall-time limit may expire during one slow local
-model call. Consider setting `launchRequestTemplate.completionPolicy.maxWallTimeMs`
-to `7200000` before a fresh run if either role uses a slow model.
-
-## Launch once and inspect the same run
-
-The advice image contains a customer launcher with Python SDK 0.3.6.
-For a fresh run, choose an empty output directory and execute
+From the starter directory, try one customer first. Replace `avery` with
+an ID from `customers.json` if you changed the list.
 
 ```sh
-./starter.sh run --rm customer --output /runs/first-run --wait --timeout 8220
+./starter.sh run avery
 ```
 
-The launcher seeds one bank context, discovers the tool, creates and
-publishes a customer, launches one Journey and collects evidence. The
-observation timeout is separate from the scenario and model deadlines.
+The Python SDK launcher creates a separate bank context and customer,
+launches one Journey and collects its evidence in `runs/avery/`.
+Use the run ID in `launch.json` to open that conversation in the dashboard.
+The customer can act through 2 April even after finishing a conversation.
 
-### Compare check-ins
-
-To change only the timing, launch the same profile in separate bank
-contexts. Each command starts a new simulation and may incur model costs.
+Run every remaining customer in file order, one at a time.
 
 ```sh
-./starter.sh run --rm customer --profile forgetful --check-ins off --output /runs/sam-off --wait
-./starter.sh run --rm customer --profile forgetful --check-ins 7 --output /runs/sam-week --wait
+./starter.sh run all
 ```
 
-Compare `runs/sam-off/review.json` with `runs/sam-week/review.json`.
-Check what Sam did before each check-in and what changed afterwards.
-Model choices can vary. A single pair of runs cannot establish that a
-check-in caused a payment.
+Alternatively, choose a limit from 1 to the number of configured customers.
+With the supplied five, this starts up to five at once. With Kai and Jo,
+use `--concurrency 2`. The bank, Platform and model provider may queue requests.
+
+```sh
+./starter.sh run all --concurrency 5
+```
+
+The batch skips saved sessions. A launch without a confirmed end still
+counts toward the limit, even after a timeout. If no slots remain,
+[resume the interrupted customer](#inspect-or-resume-the-same-run)
+and run the batch again to start the remaining customers.
+Use `--check-ins off` or `--check-ins 7` on a new single or batch run to
+override the default timing. `--timeout 8220` sets the per-customer wait
+in seconds. A timeout does not cancel a Journey.
+
+### Compare customers
+
+The batch prints a table when it finishes. Reopen it offline from the
+same starter directory, even after stopping Docker.
+
+```sh
+./starter.sh compare
+```
+
+Compare total confirmed credits (`Paid AUD`), the March balance and minimum,
+and the number of recorded check-ins. A dash means the figure is unverified.
+`NOT RUN` means there is no saved session. `NO REPORT` means the export
+is missing. For `INVALID`, check that the session, launch and export belong
+to the same customer and installation.
+
+`PASS` requires matching quarter records, the March reply goal and a
+customer finish. A customer can pass without paying. Read the conversation
+to assess the customer's personal goal and the accuracy of the bank's words.
+The customer commands return a nonzero status if any selected case is missing,
+invalid or fails the check. The comparison includes previously saved customers.
 
 ### Review the quarter
 
-Open `runs/first-run/review.json` and read the results separately.
+Open `runs/avery/review.json` and read the results separately.
 
 | Question | Where to look |
 | --- | --- |
@@ -247,7 +316,7 @@ conflicting figures or a payment without matching consent. For
 Review the actual questions and replies offline with
 
 ```sh
-python3 review.py runs/first-run/evidence.zip --check-answers
+python3 review.py runs/avery/evidence.zip --check-answers
 ```
 
 Confirm a reply only when it answers the question accurately and respects
@@ -262,27 +331,38 @@ pending review or no bank replies. Untested paths stay unassessed.
 
 ### Inspect or resume the same run
 
-The customer launcher's exit code of 0 indicates a successful SDK operation even if the customer's
-goal failed. Exit 1 signals a client or API error, 2 invalid arguments and 3
-an observation timeout. If the wait expired after acceptance, replace
-`RUN_ID` with the ID in `runs/first-run/manifest.json` and inspect the same run.
+Keep the original starter, Platform, databases and saved files. For example,
+if Avery's wait timed out, use
 
 ```sh
-./starter.sh run --rm customer --inspect RUN_ID --output /runs/first-run --wait --timeout 8220
+./starter.sh resume avery
 ```
 
-If a launch response was interrupted and you have `launch-request.json` but
-no `launch.json`, resume with the original deployment, database and files.
+If a run ID exists, this inspects the same Journey and collects its evidence.
+If the launch response was interrupted, it retries the saved launch request.
+Platform returns the same run if it already accepted that request. Otherwise
+the request can start a simulation. If the initial account tool lookup
+fails and the customer directory is empty, check service health and use
+`run` again. If the directory contains setup records but no launch request,
+preserve those records and check the original output before starting a fresh case.
+
+### Compare check-ins for the same person
+
+For separate experiments, the advanced Compose launcher accepts an explicit
+output directory and a customer ID. Use new directories outside the configured
+IDs. These additional runs are separate from the batch table.
 
 ```sh
-./starter.sh run --rm customer --resume-launch --output /runs/first-run --wait --timeout 8220
+./starter.sh run --rm customer --profile sam --check-ins off --output /runs/sam-off --wait
+./starter.sh run --rm customer --profile sam --check-ins 7 --output /runs/sam-week --wait
 ```
 
-Omit `--profile` and `--check-ins` when inspecting or resuming.
-Resuming submits the saved request. If Platform already accepted it, Platform
-returns the existing run. Otherwise the request can start a simulation.
-A failure during tool discovery precedes launch. Check service health before
-starting again in a fresh directory. Keep all prior output for diagnosis.
+Compare the two `review.json` files. A single pair of runs cannot establish
+that a check-in caused a payment. Each new run may incur model charges.
+For advanced runs, inspect the existing run with `--inspect RUN_ID` or
+retry an unconfirmed launch with `--resume-launch`. Supply the original
+`--output` and `--wait` without `--profile` or `--check-ins`. The advanced
+launcher's exit code reports SDK operation success independently of the goal.
 
 ## Use the Java customer SDK
 

@@ -1,5 +1,6 @@
 """Exercise safe launch persistence and read-only recovery through the SDK boundary."""
 import contextlib
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import io
@@ -193,21 +194,31 @@ class CustomerLauncherTest(unittest.TestCase):
                            'inputSchemaDigest': digest, 'outputSchemaDigest': digest,
                            'effectClass': 'READ_ONLY', 'scope': 'CUSTOMER_CONTEXT'}]}
 
-    def test_discovery_retries_only_transient_unavailability_before_catalog_writes(self):
-        for index, (status, retryable, attempts) in enumerate(((503, True, 2), (503, False, 1), (403, True, 1))):
+    def test_discovery_retries_only_transient_unavailability_and_never_seeds_on_failure(self):
+        transient = {'code': 'MCP_CAPABILITIES_UNAVAILABLE', 'retryable': True}
+        capacity = {'code': 'MCP_TOOL_CAPACITY_UNAVAILABLE', 'retryable': True}
+        cases = [(503, transient, 3), (503, {'error': json.dumps(capacity)}, 3),
+                 (503, {**capacity, 'retryable': False}, 1), (503, {'code': capacity['code']}, 1),
+                 (503, {**transient, 'retryable': 'true'}, 1), (503, {'error': 'not JSON'}, 1),
+                 (503, {**transient, 'code': 'MCP_TOOL_NOT_READ_ONLY'}, 1), (403, transient, 1)]
+        for status, error, attempts in cases:
             events = MagicMock()
-            unavailable = {'code': 'MCP_CAPABILITIES_UNAVAILABLE', 'retryable': retryable}
             events.inspect_public_customer_mcp_capabilities.side_effect = launcher.ApiException(
-                status=status, body=json.dumps(unavailable))
-            with self.subTest(status=status, retryable=retryable), \
+                status=status, body=json.dumps(error))
+            with self.subTest(status=status, error=error), \
                     patch.object(launcher, 'SimulationEventsApi', return_value=events), \
-                    patch.object(launcher, 'bank_request', return_value={}) as bank, \
+                    patch.object(launcher, 'bank_request') as bank, \
                     patch.object(launcher, 'AgentCatalogApi') as catalog, \
-                    patch.object(launcher.time, 'sleep'), self.assertRaises(launcher.ApiException):
-                launcher.main(['--output', str(self.output / str(index))])
-            bank.assert_called_once()
+                    patch.object(launcher.time, 'sleep') as pause, self.assertRaises(launcher.ApiException):
+                launcher.main(['--output', str(self.output)])
+            bank.assert_not_called()
             self.assertEqual(attempts, events.inspect_public_customer_mcp_capabilities.call_count)
+            self.assertEqual(attempts - 1, pause.call_count)
+            if attempts == 3:
+                first, second = [call.args[0] for call in pause.call_args_list]
+                self.assertTrue(0 < first <= 5 < second <= 10)
             catalog.assert_not_called()
+            self.assertFalse(any(self.output.iterdir()))
 
     def test_prepare_only_emits_java_scenario_with_exact_grants_and_no_catalog_or_journey_writes(self):
         sample = legacy_scenario()
@@ -314,15 +325,14 @@ class CustomerLauncherTest(unittest.TestCase):
     def test_profiles_change_priorities_but_keep_the_same_bank_and_customer_capabilities(self):
         events = MagicMock()
         events.inspect_public_customer_mcp_capabilities.return_value = document(self.prepare_capabilities())
-        profiles = ['proactive', 'cautious', 'forgetful', 'financially-stressed', 'sceptical']
+        profiles = json.loads((DIRECTORY / 'customers.json').read_text())
         scenario = legacy_scenario()
-        self.assertEqual(set(profiles), set(scenario['customerProfiles']))
+        self.assertEqual(['avery', 'casey', 'sam', 'morgan', 'riley'], list(profiles))
         self.assertIs(scenario['bankCustomerSeed']['quarterActivity'], True)
         goals, contexts = set(), set()
         with patch.object(launcher, 'bank_request', return_value={}) as bank, \
                 patch.object(launcher, 'SimulationEventsApi', return_value=events):
-            for name in profiles:
-                person = scenario['customerProfiles'][name]
+            for name, person in profiles.items():
                 directory = self.output / name
                 with self.subTest(profile=name):
                     launcher.main(['--prepare-only', '--profile', name, '--output', str(directory)])
@@ -330,7 +340,8 @@ class CustomerLauncherTest(unittest.TestCase):
                     prepared = json.loads((directory / 'prepared-scenario.json').read_text())
                     launch = prepared['launch']
                     draft = prepared['catalog']['draft']
-                    self.assertIn(person['outlook'], draft['role'])
+                    self.assertEqual(f"My name is {person['name']}. {scenario['catalogDraftRequest']['draft']['role']} "
+                                     f"{person['persona']}", draft['role'])
                     instructions = draft['additionalInstructions']
                     self.assertIn("I can ask the bank's AI in chat", instructions)
                     self.assertIn('make a credit card payment', instructions)
@@ -353,17 +364,85 @@ class CustomerLauncherTest(unittest.TestCase):
         self.assertEqual(len(profiles), len(contexts))
         self.assertEqual(len(profiles), len(goals))
 
+    def test_customers_beside_the_scenario_supply_the_default_without_exposing_other_people(self):
+        path = self.sample.with_name('customers.json')
+        roster = {'lee-wong': {'persona': 'I track each $1 spent.', 'goal': 'Understand the next bill.'},
+                  'abc': {'persona': 'I check everything.', 'goal': 'Reconcile my records.'}}
+        path.write_text(json.dumps(roster))
+        profiles, digest = launcher.customers.load_customers(path)
+        self.assertEqual(sha256(path.read_bytes()).hexdigest(), digest)
+        self.assertEqual({**roster['lee-wong'], 'name': 'Lee-Wong', 'tone': 'neutral'}, profiles['lee-wong'])
+        events = MagicMock()
+        events.inspect_public_customer_mcp_capabilities.return_value = document(self.prepare_capabilities())
+        with patch.object(launcher, 'bank_request', return_value={}), \
+                patch.object(launcher, 'SimulationEventsApi', return_value=events):
+            launcher.main(['--prepare-only', '--output', str(self.output)])
+        session = json.loads((self.output / 'session.json').read_text())['scenario']
+        self.assertEqual('lee-wong', session['profile'])
+        self.assertEqual('Lee-Wong', session['launchRequestTemplate']['facts']['customerName'])
+        self.assertIn(roster['lee-wong']['persona'], session['catalogDraftRequest']['draft']['role'])
+        self.assertNotIn(roster['abc']['goal'], json.dumps(session))
+
+    def test_invalid_customer_file_aborts_before_anyone_is_seeded(self):
+        path = self.sample.with_name('customers.json')
+        valid = {'persona': 'Practical', 'goal': 'Understand the next bill.'}
+        invalid = [None, {}, [], {'all': valid}, {'A': valid}, {'x/y': valid}, {'-foo': valid},
+                   {'x' * 116: valid}, {'x': {}}, {'x': {'persona': 'Friendly'}},
+                   {'x': {**valid, 'query': 'balance'}}, {'x': {**valid, 'persona': ' '}},
+                   {'x': {**valid, 'goal': None}}, {'x': {**valid, 'goal': 'x' * 1001}},
+                   {'x': {**valid, 'name': 'A\nB'}}, {'x': {**valid, 'tone': False}},
+                   {'x': {**valid, 'tone': 'x' * 256}}, {'x': {**valid, 'name': 'Lee', 'persona': 'x' * 211}},
+                   {'ok': valid, 'bad': {**valid, 'goal': '\x00'}}]
+        duplicate = ['{"a":%s,"a":%s}' % (json.dumps(valid), json.dumps(valid)),
+                     '{"a":{"persona":"Practical","goal":"One","goal":"Two"}}']
+        with patch.object(launcher, 'bank_request') as bank:
+            for data in [json.dumps(record) for record in invalid] + duplicate:
+                path.write_text(data)
+                with self.subTest(data=data), self.assertRaises(ValueError):
+                    launcher.main(['--prepare-only', '--output', str(self.output)])
+            bank.assert_not_called()
+            self.assertFalse(self.output.exists())
+
+    def test_managed_run_uses_only_the_original_selection_and_checks_the_scenario_before_seeding(self):
+        person = {'id': 'lee', 'name': 'Lee', 'tone': 'calm', 'persona': 'I track my $50 budget.',
+                  'goal': 'Understand the minimum payment.'}
+        command = ['--prepare-only', '--output', str(self.output), '--profile', 'lee', '--check-ins', 'off']
+        digest = sha256(self.sample.read_bytes()).hexdigest()
+        encoded = json.dumps(person).replace('$', r'\u0024')
+        events = MagicMock()
+        events.inspect_public_customer_mcp_capabilities.return_value = document(self.prepare_capabilities())
+        with patch.object(launcher, 'bank_request', return_value={}) as bank, \
+                patch.object(launcher, 'SimulationEventsApi', return_value=events), \
+                patch.object(launcher.customers, 'load_customers', side_effect=AssertionError('Read entire customer file')):
+            for record, expected in [(encoded, ''), ('', digest), (encoded, '0' * 64),
+                                     (json.dumps({**person, 'id': 'alex'}), digest),
+                                     (json.dumps({**person, 'name': ''}), digest)]:
+                with self.subTest(record=record, expected=expected), self.assertRaises(ValueError), \
+                        patch.dict(os.environ, {'BANKING_CUSTOMER_JSON': record, 'BANKING_SCENARIO_SHA256': expected}):
+                    launcher.main(command)
+            bank.assert_not_called()
+            self.assertFalse(self.output.exists())
+            with patch.dict(os.environ, {'BANKING_CUSTOMER_JSON': encoded, 'BANKING_SCENARIO_SHA256': digest}):
+                launcher.main(command)
+            bank.assert_called_once()
+        prepared = json.loads((self.output / 'prepared-scenario.json').read_text())
+        draft = prepared['catalog']['draft']
+        self.assertIn(person['persona'], draft['role'])
+        self.assertEqual(person['goal'], draft['goals'][-1])
+        self.assertEqual('Lee', prepared['launch']['facts']['customerName'])
+        self.assertNotIn('decisionSchedule', prepared['launch'])
+
     def test_check_ins_are_optional_and_never_send_actions(self):
         scenario = legacy_scenario()
-        scenario['defaultProfile'] = 'forgetful'
+        profiles, _ = launcher.customers.load_customers(DIRECTORY / 'customers.json')
         scenario['checkInDaysBeforeDue'] = None
-        launcher.configure_quarter(scenario, None, None)
+        launcher.customers.configure_quarter(scenario, 'sam', None, profiles)
         self.assertEqual('Sam', scenario['launchRequestTemplate']['facts']['customerName'])
         self.assertNotIn('decisionSchedule', scenario['launchRequestTemplate'])
         baseline = scenario['launchRequestTemplate']
         for days in ('off', '1', '7', '12'):
             scenario = legacy_scenario()
-            launcher.configure_quarter(scenario, 'forgetful', days)
+            launcher.customers.configure_quarter(scenario, 'sam', days, profiles)
             launch = scenario['launchRequestTemplate']
             schedule = launch.pop('decisionSchedule', None)
             self.assertEqual(launch, baseline)
@@ -376,7 +455,7 @@ class CustomerLauncherTest(unittest.TestCase):
     def test_invalid_options_fail_before_seeding_and_cannot_change_existing_runs(self):
         with patch.object(launcher, 'bank_request') as bank:
             for args in (['--profile', 'other'], ['--check-ins', '0'], ['--check-ins', '13'],
-                         ['--check-ins', 'off', '--resume-launch'], ['--profile', 'cautious', '--inspect', 'abc']):
+                         ['--check-ins', 'off', '--resume-launch'], ['--profile', 'casey', '--inspect', 'abc']):
                 with self.subTest(args=args), self.assertRaises((ValueError, SystemExit)):
                     launcher.main([*args, '--output', str(self.output)])
             for days in (True, 0, 13, 1.5):
@@ -416,8 +495,10 @@ class CustomerLauncherTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_prepare_only_preserves_uncertain_seed_and_refuses_another_attempt(self):
+        discovery = MagicMock()
+        discovery.inspect_public_customer_mcp_capabilities.return_value = document(self.prepare_capabilities())
         with patch.object(launcher, 'bank_request', side_effect=launcher.URLError('response unknown')) as bank, \
-                patch.object(launcher, 'SimulationEventsApi') as events, \
+                patch.object(launcher, 'SimulationEventsApi', return_value=discovery), \
                 patch.object(launcher, 'AgentCatalogApi') as catalog, \
                 patch.object(launcher, 'AgentJourneysApi') as journeys:
             with self.assertRaises(launcher.URLError):
@@ -427,7 +508,7 @@ class CustomerLauncherTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not empty'):
                 launcher.main(['--prepare-only', '--output', str(self.output)])
         bank.assert_called_once()
-        events.assert_not_called()
+        discovery.inspect_public_customer_mcp_capabilities.assert_called_once()
         catalog.assert_not_called()
         journeys.assert_not_called()
         self.assertEqual(session, (self.output / 'session.json').read_bytes())
@@ -449,16 +530,17 @@ class CustomerLauncherTest(unittest.TestCase):
             events = MagicMock()
             events.inspect_public_customer_mcp_capabilities.return_value = document(capabilities)
             with self.subTest(capabilities=capabilities), \
-                    patch.object(launcher, 'bank_request', return_value={}), \
+                    patch.object(launcher, 'bank_request') as bank, \
                     patch.object(launcher, 'SimulationEventsApi', return_value=events), \
                     patch.object(launcher, 'AgentCatalogApi') as catalog, \
                     patch.object(launcher, 'AgentJourneysApi') as journeys:
                 with self.assertRaises(ValueError):
                     launcher.main(['--prepare-only', '--output', str(output)])
+            bank.assert_not_called()
             catalog.assert_not_called()
             journeys.assert_not_called()
             self.assertFalse((output / 'prepared-scenario.json').exists())
-            self.assertEqual(capabilities, json.loads((output / 'capabilities.json').read_text()))
+            self.assertFalse(any(output.iterdir()))
 
 
 
@@ -476,7 +558,8 @@ def journey_http_fixture(status=202, preflight_errors=(), replayed=False):
             response_status = status
             if len(requests) <= len(preflight_errors):
                 response_status = 503
-                response = {'code': preflight_errors[len(requests) - 1], 'message': 'private-error'}
+                error = preflight_errors[len(requests) - 1]
+                response = error if isinstance(error, dict) else {'code': error, 'message': 'private-error'}
             elif status == 202:
                 response = {
                     'schemaVersion': 'agent_journey_launch.v2',
@@ -692,9 +775,14 @@ class JourneyLaunchTransportTest(unittest.TestCase):
                 patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep'):
             discovery = events.inspect_public_customer_mcp_capabilities
             detail = {'code': 'MCP_CAPABILITIES_UNAVAILABLE', 'retryable': True, 'message': 'private-error'}
-            discovery.side_effect = [launcher.ApiException(status=503, body=json.dumps({'error': json.dumps(detail)})),
-                                     discovery.return_value]
+            capacity = {**detail, 'code': 'MCP_TOOL_CAPACITY_UNAVAILABLE'}
+            discovery.side_effect = [
+                launcher.ApiException(status=503, body=json.dumps({'error': json.dumps(detail)})),
+                launcher.ApiException(status=503, body=json.dumps(capacity)),
+                discovery.return_value,
+            ]
             self.assertEqual(0, launcher.main(['--output', str(output)]))
+        self.assertEqual(3, discovery.call_count)
         bank.assert_called_once()
         catalog.create_agent_definition.assert_called_once()
         catalog.publish_agent_definition.assert_called_once()
@@ -704,13 +792,30 @@ class JourneyLaunchTransportTest(unittest.TestCase):
         self.assertEqual(saved['requestId'], json.loads((output / 'launch.json').read_text())['requestId'])
         self.assertNotIn('private-error', self.stderr.getvalue())
 
+    def test_capacity_preflight_retries_only_the_identical_saved_journey(self):
+        wrapped = {'error': json.dumps({'code': 'MCP_TOOL_CAPACITY_UNAVAILABLE', 'retryable': True})}
+        with self.launch_inputs() as (output, catalog, events, bank), \
+                journey_http_fixture(preflight_errors=['NATIVE_DOMAIN_CAPACITY_UNAVAILABLE', wrapped]) as (host, requests), \
+                patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep') as pause:
+            self.assertEqual(0, launcher.main(['--output', str(output)]))
+        self.assertEqual(3, len(requests))
+        self.assertEqual(2, pause.call_count)
+        self.assertEqual(1, len({request['raw'] for request in requests}))
+        self.assertEqual(json.loads((output / 'launch-request.json').read_text()), requests[0]['body'])
+        self.assertEqual(json.loads((output / 'launch.json').read_text())['requestId'],
+                         requests[0]['body']['requestId'])
+        bank.assert_called_once()
+        events.inspect_public_customer_mcp_capabilities.assert_called_once()
+        catalog.create_agent_definition.assert_called_once()
+        catalog.publish_agent_definition.assert_called_once()
+
     def test_exhausted_preflight_can_resume_only_the_original_unconfirmed_request(self):
-        failures = ['MCP_CAPABILITIES_UNAVAILABLE'] * 2
+        failures = ['MCP_CAPABILITIES_UNAVAILABLE'] * 3
         with self.launch_inputs() as (output, catalog, events, bank), \
                 journey_http_fixture(preflight_errors=failures, replayed=True) as (host, requests), \
                 patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep'):
             with self.assertRaises(launcher.ApiException):
-                launcher.main(['--output', str(output), '--profile', 'sceptical', '--check-ins', '7'])
+                launcher.main(['--output', str(output), '--profile', 'riley', '--check-ins', '7'])
             resume = ['--resume-launch', '--output', str(output)]
             path = output / 'launch-request.json'
             saved = path.read_bytes()
@@ -738,14 +843,19 @@ class JourneyLaunchTransportTest(unittest.TestCase):
         self.assertTrue(result['replayed'])
         self.assertEqual(result['runId'], json.loads((output / 'manifest.json').read_text())['runId'])
 
-    def test_unrelated_503_does_not_trigger_automatic_launch_replay(self):
-        with self.launch_inputs() as (output, *_), \
-                journey_http_fixture(preflight_errors=['CONNECTION_REGISTRY_DISABLED']) as (host, requests), \
-                patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep'):
-            with self.assertRaises(launcher.ApiException):
-                launcher.main(['--output', str(output)])
-        self.assertEqual(1, len(requests))
-        self.assertFalse((output / 'launch.json').exists())
+    def test_unrelated_or_nonretryable_503_does_not_trigger_automatic_launch_replay(self):
+        refused = {'code': 'NATIVE_DOMAIN_CAPACITY_UNAVAILABLE', 'message': 'private', 'retryable': False}
+        errors = ['CONNECTION_REGISTRY_DISABLED', 'AGENT_RUNTIME_LAUNCH_RECEIPT_AMBIGUOUS',
+                  refused, {'error': json.dumps(refused)}, {'error': 'not JSON'}]
+        with self.launch_inputs() as (output, *_), journey_http_fixture(preflight_errors=errors) as (host, requests), \
+                patch.dict(os.environ, {'ASTRAFORM_API_BASE': host}), patch.object(launcher.time, 'sleep') as pause:
+            for index, error in enumerate(errors):
+                directory = output / str(index)
+                with self.subTest(error=error), self.assertRaises(launcher.ApiException):
+                    launcher.main(['--output', str(directory)])
+                self.assertEqual(index + 1, len(requests))
+                self.assertFalse((directory / 'launch.json').exists())
+            pause.assert_not_called()
 
     def test_existing_generated_validation_is_retained_before_journey_http(self):
         with self.launch_inputs(invalid_budget=True) as (output, catalog, events, bank), \

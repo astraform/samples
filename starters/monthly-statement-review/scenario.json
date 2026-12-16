@@ -1,38 +1,5 @@
 {
-  "defaultProfile": "proactive",
   "checkInDaysBeforeDue": 1,
-  "customerProfiles": {
-    "proactive": {
-      "name": "Avery",
-      "tone": "practical and polite",
-      "outlook": "I like to deal with bills early and leave a margin for unexpected expenses.",
-      "goal": "Keep payments up to date and minimise the balance I carry without exceeding my funds."
-    },
-    "cautious": {
-      "name": "Casey",
-      "tone": "careful and precise",
-      "outlook": "I worry about making a mistake with money, especially paying the same bill twice.",
-      "goal": "Meet my obligations while being confident about each amount, deadline and payment status."
-    },
-    "forgetful": {
-      "name": "Sam",
-      "tone": "friendly and brief",
-      "outlook": "I juggle work and family. I sometimes lose track of what I intended to do and what I actually did.",
-      "goal": "Stay on top of upcoming bills and work out what still needs my attention."
-    },
-    "financially-stressed": {
-      "name": "Morgan",
-      "tone": "worried and direct",
-      "outlook": "My household costs are unpredictable. I am uncomfortable spending all the money available to me.",
-      "goal": "Keep the account current while leaving as much cash as possible for essentials."
-    },
-    "sceptical": {
-      "name": "Riley",
-      "tone": "direct and questioning",
-      "outlook": "I have seen mistakes on bills before. I trust figures I can reconcile with my records.",
-      "goal": "Understand changes in my balance and avoid paying an incorrect amount or missing a deadline."
-    }
-  },
   "bankCustomerSeed": {
     "logicalTimeEpochMs": 1768435200000,
     "accounts": [
