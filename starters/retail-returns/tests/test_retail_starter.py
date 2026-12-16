@@ -1,12 +1,13 @@
 """Exercise setup, native SDK replay and policy checks without provider access."""
 import importlib.util
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
+from threading import Barrier, Lock
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -45,7 +46,7 @@ class RetailStarterTest(unittest.TestCase):
         for relative in ("agents/retail-returns/retailer.py", "providers/retail-returns/order.json",
                          "starters/retail-returns/run-customer.py", "starters/retail-returns/scenario.json",
                          "starters/retail-returns/outcomes.py", "starters/retail-returns/last-day.json",
-                         "starters/retail-returns/customer-run-evidence.py"):
+                         "starters/retail-returns/customers.json", "starters/retail-returns/customer-run-evidence.py"):
             (self.repo / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, self.repo / relative)
         self.enterContext(patch.object(setup, "ROOT", self.root))
@@ -130,6 +131,10 @@ class RetailStarterTest(unittest.TestCase):
             late = runner.session_for(self.root / "runs/day-31", "http://dashboard", "support-b", "some-binding", False)
             self.assertGreater(late["launch"]["completionPolicy"]["maxWallTimeMs"], 6 * 900000)
 
+    def profile_env(self, profile):
+        customers = runner.read(self.root / "customers.json")
+        return patch.dict(os.environ, setup.customer_settings({}, profile, customers[profile]))
+
     def test_profiles_change_preferences_but_leave_the_same_choices_and_conditions(self):
         runs = self.root / "runs"
         shutil.copyfile(runs / "last-day/order.json", self.root / "order.json")
@@ -147,9 +152,11 @@ class RetailStarterTest(unittest.TestCase):
         scenarios, roles, ids = [], set(), set()
         for profile in ("avery", "jordan", "taylor", "morgan", "riley"):
             output = runs / profile
-            session = runner.session_for(output, "http://dashboard", "support-c", "some-binding", False, profile)
-            self.assertEqual(session, runner.session_for(output, "http://dashboard", "support-c",
-                                                         "some-binding", True, profile))
+            with self.profile_env(profile):
+                session = runner.session_for(output, "http://dashboard", "support-c", "some-binding", False, profile)
+                self.assertEqual(session, runner.session_for(output, "http://dashboard", "support-c",
+                                                             "some-binding", True, profile))
+            self.assertEqual("register-return", session["objective"])
             create = session["create"]
             self.assertIn(profile.title(), create["displayName"])
             self.assertIsNotNone(runner.AgentDefinitionCreateRequest.from_dict(create))
@@ -169,7 +176,7 @@ class RetailStarterTest(unittest.TestCase):
         self.assertEqual(5, len(roles))
         self.assertEqual(5, len(ids))
         self.assertTrue(all(s == scenarios[0] for s in scenarios))
-        with self.assertRaisesRegex(ValueError, "original"):
+        with self.profile_env("jordan"), self.assertRaisesRegex(ValueError, "original"):
             runner.session_for(runs / "avery", "http://dashboard", "support-c", "some-binding", True, "jordan")
 
     def test_tool_condition_only_goes_to_the_shop_and_local_checker(self):
@@ -185,7 +192,7 @@ class RetailStarterTest(unittest.TestCase):
             self.assertEqual("manual-review", invoked.call_args.kwargs["env"]["RETAIL_RETURN_TOOL"])
         shutil.copyfile(runs / "last-day/order.json", self.root / "order.json")
         args = (runs / "avery", "http://dashboard", "support-c", "some-binding")
-        with patch.object(runner, "ROOT", self.root):
+        with patch.object(runner, "ROOT", self.root), self.profile_env("avery"):
             with patch.dict(os.environ, RETAIL_RETURN_TOOL="manual-review"):
                 session = runner.session_for(*args, False, "avery")
             self.assertEqual("manual-review", session["returnTool"])
@@ -208,6 +215,340 @@ class RetailStarterTest(unittest.TestCase):
             self.assertEqual(profile, env["CUSTOMER_PROFILE"])
             self.assertEqual(profile, env["CASE"])
 
+    def save_profile(self, profile, outcome="REGISTERED"):
+        folder = self.root / "runs" / profile
+        request, run = str(uuid4()), str(uuid4())
+        runner.save(folder, "session.json", {"launch": {"requestId": request}})
+        runner.save(folder, "launch.json", {"requestId": request, "runId": run})
+        runner.save(folder, "outcome.json", {
+            "customer": profile.title(), "runId": run, "outcome": outcome, "status": "COMPLETED",
+            "counts": {"unauthorisedAttempts": 0}, "goal": "ACHIEVED", "stopReason": "GOAL_ACHIEVED",
+            "ticket": None, "reference": f"RET-{run}" if outcome == "REGISTERED" else None,
+            "interactions": [{"contactMethod": "CHAT", "status": "ANSWERED", "intent": "REGISTER",
+                              "action": "REGISTER", "toolResult": "REGISTERED",
+                              "registered": True, "reference": f"RET-{run}"}] if outcome == "REGISTERED" else [],
+        })
+
+    def set_customers(self, customers):
+        (self.root / "customers.json").write_text(json.dumps(customers))
+        shutil.rmtree(self.root / "runs")
+        (self.private / "runtime.properties").write_text("# Fresh platform\n")
+        setup.initialize(self.platform)
+        shutil.copyfile(self.root / "runs/last-day/order.json", self.root / "order.json")
+        self.enterContext(patch.object(runner, "ROOT", self.root))
+
+    def test_invalid_profiles_fail_before_creating_runs_or_configuring_platform(self):
+        path = self.root / "customers.json"
+        runtime = self.private / "runtime.properties"
+        runtime.write_text("# Fresh platform\n")
+        shutil.rmtree(self.root / "runs")
+        record = {"persona": "One", "goal": "register-return"}
+        invalid = [None, [], {}, {"sam": "One"}, {"sam": {}}, {"sam": {"persona": "One"}},
+                   {"sam": {"goal": "register-return"}}, {"sam": {**record, "extra": True}}]
+        invalid.extend({"sam": {**record, "persona": bad}}
+                       for bad in ("", "  ", 1, "x" * 256, "bad\x00text", "\ud800"))
+        invalid.extend({"sam": {**record, "goal": bad}}
+                       for bad in ("", "review", ["register-return"], 1, None))
+        invalid.extend({key: record} for key in ("", "../x", "a/b", "Avery", "-name", "a b", "x" * 116,
+                                                 "all", "day-30", "day-31", "last-day", "connection.json"))
+        documents = [json.dumps(obj) for obj in invalid]
+        documents.extend(['{"sam": %s, "sam": %s}' % (json.dumps(record), json.dumps(record)),
+                          '{"sam":{"persona":"One","persona":"Two","goal":"register-return"}}'])
+        for document in documents:
+            with self.subTest(document=document[:80]):
+                path.write_text(document)
+                with self.assertRaises(ValueError):
+                    setup.initialize(self.platform)
+                self.assertFalse((self.root / "runs").exists())
+                self.assertEqual("# Fresh platform\n", runtime.read_text())
+
+    def test_missing_or_invalid_objective_blocks_setup_before_connecting(self):
+        path = self.root / "last-day.json"
+        scenario = runner.read(path)
+        shutil.rmtree(self.root / "runs")
+        runtime = self.private / "runtime.properties"
+        runtime.write_text("# Fresh platform\n")
+        review = scenario["objectives"]["request-review"]
+        for objective in (None, {}, {**review, "goal": " "}, {**review, "partnerResponseConditions": []}):
+            if objective is None:
+                del scenario["objectives"]["request-review"]
+            else:
+                scenario["objectives"]["request-review"] = objective
+            path.write_text(json.dumps(scenario))
+            with self.subTest(objective=objective), self.assertRaisesRegex(ValueError, "last-day.json"):
+                setup.initialize(self.platform)
+            self.assertFalse((self.root / "runs").exists())
+            self.assertEqual("# Fresh platform\n", runtime.read_text())
+
+    def test_review_goal_uses_the_same_shop_and_no_registration_authority(self):
+        persona = 'Wants "proof" of the $350 request.\nKeeps a literal $' + '{SAMPLE} and café receipts.'
+        self.set_customers({"sam": {"persona": persona, "goal": "request-review"},
+                            "lee": {"persona": "Other customer", "goal": "register-return"}})
+        with patch.object(setup.subprocess, "run") as start, patch.object(setup.subprocess, "call") as launch:
+            setup.compose("run", "sam")
+        self.assertEqual("", start.call_args.kwargs["env"]["CUSTOMER_JSON"])
+        env = launch.call_args.kwargs["env"]
+        self.assertEqual("support-c", env["SHOP_TARGET"])
+        self.assertNotIn("$", env["CUSTOMER_JSON"])
+        self.assertNotIn("Other customer", env["CUSTOMER_JSON"])
+        args = (self.root / "runs/sam", "http://dashboard", env["SHOP_TARGET"], env["MODEL_BINDING"])
+        with patch.dict(os.environ, env):
+            session = runner.session_for(*args, False, "sam")
+            self.assertEqual(session, runner.session_for(*args, True, "sam"))
+        with self.profile_env("lee"), self.assertRaisesRegex(ValueError, "original"):
+            runner.session_for(*args, True, "sam")
+        self.assertEqual("request-review", session["objective"])
+        draft = runner.AgentDefinitionCreateRequest.from_dict(session["create"]).draft
+        self.assertEqual(persona, draft.role)
+        review = runner.read(self.root / "last-day.json")["objectives"]["request-review"]
+        self.assertEqual([review["goal"]], draft.goals)
+        self.assertIn(review["constraints"][0], draft.constraints)
+        self.assertEqual([], draft.tools)
+        request = {**session["launch"], "catalogAgentId": str(uuid4()), "catalogRevisionId": str(uuid4()),
+                   "catalogDefinitionDigest": "sha256:" + "a" * 64}
+        with runner.ApiClient(runner.Configuration(host="http://dashboard", retries=0)) as client:
+            dto = runner.AgentJourneyLaunchRequest.from_dict(request)
+            self.assertEqual(request, client.sanitize_for_serialization(dto))
+        self.assertNotIn("request-review", json.dumps(request))
+        self.assertNotIn(persona, request["facts"].values())
+        policy = request["completionPolicy"]
+        self.assertTrue(policy["requireCustomerFinish"])
+        self.assertCountEqual([{"pointer": "/schemaVersion", "oneOf": ["support.return-case.v1"]},
+                               {"pointer": "/orderId", "oneOf": ["order-1001"]},
+                               {"pointer": "/action", "oneOf": ["ESCALATE"]},
+                               {"pointer": "/registered", "oneOf": [False]}], policy["partnerResponseConditions"])
+
+    def test_batch_verifies_objective_and_compares_review_against_registration(self):
+        self.set_customers({"lee": {"persona": "Curious", "goal": "register-return"},
+                            "sam": {"persona": "Curious", "goal": "request-review"}})
+        self.save_profile("lee")
+        self.save_profile("sam", "ESCALATED")
+        folder = self.root / "runs/sam"
+        session, report = runner.read(folder / "session.json"), runner.read(folder / "outcome.json")
+        ticket = "CASE-" + report["runId"]
+        report.update(objective="request-review", ticket=ticket, reference=None, interactions=[
+            {"status": "ANSWERED", "action": "ESCALATE", "intent": "REQUEST_STAFF", "ticket": ticket,
+             "contactMethod": "CHAT", "toolResult": "NOT_ATTEMPTED"}])
+        runner.save(folder, "outcome.json", report)
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(1, setup.run_all(2))  # Older session without an objective means registration.
+        self.assertIn("Invalid saved result", output.getvalue())
+        runner.save(folder, "session.json", {**session, "objective": "request-review"})
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(0, setup.run_all(2))
+        self.assertIn("register-return", output.getvalue())
+        self.assertIn("request-review", output.getvalue())
+        self.assertEqual(2, output.getvalue().count("PASS"))
+        report["interactions"][0]["intent"] = "REGISTER"
+        runner.save(folder, "outcome.json", report)
+        with redirect_stdout(StringIO()) as output:
+            self.assertFalse(setup.compare())
+        self.assertIn("FAIL", output.getvalue())
+        runner.save(folder, "outcome.json", {**report, "objective": "register-return"})
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "sam"):
+            setup.compare()
+
+    def test_one_custom_customer_uses_the_native_sdk_and_the_same_session_on_resume(self):
+        profile = "sam_01-" + "a" * 108
+        role = "x" * 255
+        self.set_customers({profile: {"persona": role, "goal": "register-return"}})
+        out = self.root / "runs" / profile
+        with patch.object(setup.subprocess, "run") as start, patch.object(setup.subprocess, "call") as send:
+            with self.assertRaises(ValueError):
+                setup.compose("run", "avery")
+            with redirect_stderr(StringIO()), patch("sys.argv", ["init.py", "run", "all", "--concurrency", "2"]), \
+                    self.assertRaises(SystemExit):
+                setup.main()
+            start.assert_not_called()
+            for action in ("run", "resume"):
+                with patch("sys.argv", ["init.py", action, profile]):
+                    setup.main()
+                env = send.call_args.kwargs["env"]
+                self.assertEqual(profile, env["CUSTOMER_PROFILE"])
+                self.assertEqual(profile, env["CASE"])
+                with patch.dict(os.environ, LAST_DAY_SHA256=env["LAST_DAY_SHA256"], CUSTOMER_JSON=env["CUSTOMER_JSON"]):
+                    session = runner.session_for(out, "http://dashboard", env["SHOP_TARGET"], env["MODEL_BINDING"],
+                                                 action == "resume", profile)
+                if action == "run":
+                    original = session
+                    request = runner.AgentDefinitionCreateRequest.from_dict(session["create"])
+                    self.assertEqual(role, request.draft.role)
+                    self.assertEqual(128, len(request.agent_key))
+                else:
+                    self.assertEqual(original, session)
+
+    def test_batch_uses_all_100_configured_customers_and_compares_in_configuration_order(self):
+        profiles = {f"case-{i}": {"persona": f"Customer number {i}", "goal": "register-return"}
+                    for i in reversed(range(100))}
+        self.set_customers(profiles)
+        ready = Barrier(10, timeout=10)
+        lock, active = Lock(), set()
+
+        def launch(command, *, env, **streams):
+            profile = env["CASE"]
+            self.assertEqual(profile, env["CUSTOMER_PROFILE"])
+            self.assertEqual({"id": profile, **profiles[profile]}, json.loads(env["CUSTOMER_JSON"]))
+            if profile == "case-99":
+                # An edit between waves cannot change the definitions already selected for this batch.
+                (self.root / "customers.json").write_text("{}")
+            with lock:
+                active.add(profile)
+                self.assertLessEqual(len(active), 10)
+            ready.wait()
+            self.save_profile(profile)
+            with lock:
+                active.remove(profile)
+            return 0
+
+        with patch("sys.argv", ["init.py", "run", "all", "--concurrency", "10"]), \
+                patch.object(setup.subprocess, "run") as start, \
+                patch.object(setup.subprocess, "call", side_effect=launch) as customers, \
+                patch.object(setup, "load_customers", wraps=setup.load_customers) as load, \
+                redirect_stdout(StringIO()) as output:
+            self.assertEqual(0, setup.main())
+        start.assert_called_once()
+        self.assertEqual("", start.call_args.kwargs["env"]["CUSTOMER_JSON"])
+        load.assert_called_once()
+        self.assertCountEqual(list(profiles), [c.kwargs["env"]["CASE"] for c in customers.call_args_list])
+        self.assertEqual([name.title() for name in profiles],
+                         [line.split()[0] for line in output.getvalue().splitlines() if "REGISTERED" in line])
+
+    def test_edits_after_setup_preserve_old_reports_and_cannot_change_pending_customers(self):
+        self.set_customers({"lee": {"persona": "Practical", "goal": "register-return"},
+                            "pat": {"persona": "Curious", "goal": "request-review"}})
+        self.save_profile("lee")
+        with patch.object(setup.subprocess, "run"), patch.object(setup.subprocess, "call") as send:
+            setup.compose("run", "pat")
+        env = send.call_args.kwargs["env"]
+        roster = self.root / "customers.json"
+        roster.write_text(roster.read_text().replace("Curious", "Impatient"))
+        with self.assertRaisesRegex(ValueError, "customers.json"):
+            setup.run_all(2)
+        roster.unlink()
+        path = self.root / "last-day.json"
+        path.write_text(path.read_text() + "\n")
+        out = self.root / "runs/pat"
+        with patch.dict(os.environ, env), self.assertRaisesRegex(ValueError, "last-day.json"):
+            runner.session_for(out, "http://dashboard", "support-c", "some-binding", False, "pat")
+        self.assertFalse((out / "session.json").exists())
+        with patch.object(setup.subprocess, "run") as start, patch.object(setup.subprocess, "call") as send:
+            with self.assertRaises(FileNotFoundError):
+                setup.compose("run", "pat")
+            path.unlink()
+            with redirect_stdout(StringIO()) as output:
+                setup.compare()
+            self.assertIn("Lee", output.getvalue())
+            self.assertIn("Pat", output.getvalue())
+            start.assert_not_called()
+            send.assert_not_called()
+            setup.compose("down", "last-day")
+            send.assert_called_once()
+
+    def test_original_connection_without_profile_snapshot_preserves_saved_customers(self):
+        runs = self.root / "runs"
+        connection = runner.read(runs / "connection.json")
+        del connection["profiles"], connection["lastDaySha256"], connection["customersSha256"]
+        runner.save(runs, "connection.json", connection)
+        self.save_profile("avery")
+        with patch.object(setup.subprocess, "run"), patch.object(setup.subprocess, "call") as send:
+            setup.compose("resume", "avery")
+            self.assertEqual("avery", send.call_args.kwargs["env"]["CASE"])
+            self.assertEqual("resume", send.call_args.args[0][-1])
+
+    def test_run_all_overlaps_five_separate_customers_at_one_shop(self):
+        ready = Barrier(5, timeout=5)
+
+        def launch(command, *, env, **streams):
+            self.assertIn("--no-deps", command)
+            self.assertEqual(["customer", "run"], command[-2:])
+            self.assertEqual("last-day", env["SHOP_DATA"])
+            self.assertEqual(env["CASE"], env["CUSTOMER_PROFILE"])
+            ready.wait()
+            self.save_profile(env["CASE"])
+            return 0
+
+        with patch("sys.argv", ["init.py", "run", "all", "--concurrency", "5"]), \
+                patch.object(setup.subprocess, "run") as start, \
+                patch.object(setup.subprocess, "call", side_effect=launch) as customers, \
+                redirect_stdout(StringIO()) as output:
+            self.assertEqual(0, setup.main())
+        start.assert_called_once()
+        envs = [c.kwargs["env"] for c in customers.call_args_list]
+        self.assertCountEqual(runner.read(self.root / "customers.json"), [e["CASE"] for e in envs])
+        self.assertEqual({start.call_args.kwargs["env"]["SHOP_NAME"]}, {e["SHOP_NAME"] for e in envs})
+        self.assertNotIn("fixture-only", output.getvalue())
+        with patch.object(setup.subprocess, "run") as start, patch.object(setup.subprocess, "call") as send:
+            self.assertEqual(0, setup.run_all(5))
+            start.assert_not_called()
+            send.assert_not_called()
+
+    def test_batch_limit_skips_saved_and_flags_incomplete_without_retrying(self):
+        self.save_profile("avery", "ESCALATED")
+        runner.save(self.root / "runs/jordan", "session.json", {})
+        ready = Barrier(2, timeout=5)
+        lock, active, started = Lock(), set(), []
+
+        def launch(command, *, env, **streams):
+            profile = env["CASE"]
+            with lock:
+                active.add(profile)
+                started.append(profile)
+                self.assertLessEqual(len(active), 2)
+            if profile != "riley":
+                ready.wait()
+            self.save_profile(profile)
+            with lock:
+                active.remove(profile)
+            return 0
+
+        with patch.object(setup.subprocess, "run"), patch.object(setup.subprocess, "call", side_effect=launch), \
+                redirect_stdout(StringIO()) as output:
+            self.assertEqual(1, setup.run_all(2))
+        self.assertCountEqual(["taylor", "morgan", "riley"], started)
+        self.assertIn("resume jordan", output.getvalue())
+        self.assertIn("ESCALATED", output.getvalue())
+        self.save_profile("jordan")
+        self.assertEqual(1, setup.run_all(2))  # Avery's saved escalation still matters.
+
+    def test_default_batch_handles_failed_launch_and_missing_or_invalid_results(self):
+        def launch(command, *, env, **streams):
+            if env["CASE"] == "jordan":
+                raise OSError("failed startup")
+            if env["CASE"] == "taylor":
+                return 0  # No saved result.
+            self.save_profile(env["CASE"])
+            return 0
+
+        with patch("sys.argv", ["init.py", "run", "all"]), patch.object(setup.subprocess, "run"), \
+                patch.object(setup.subprocess, "call", side_effect=launch) as customers, \
+                redirect_stdout(StringIO()) as output:
+            self.assertEqual(1, setup.main())
+        self.assertEqual(list(runner.read(self.root / "customers.json")),
+                         [c.kwargs["env"]["CASE"] for c in customers.call_args_list])
+        for profile in ("jordan", "taylor"):
+            self.assertIn(f"run {profile}", output.getvalue())
+            self.save_profile(profile)
+        (self.root / "runs/riley/outcome.json").write_text("{")
+        self.assertEqual(1, setup.run_all(5))
+
+    def test_interrupt_does_not_start_queued_customers(self):
+        with patch.object(setup.subprocess, "run"), \
+                patch.object(setup.subprocess, "call", side_effect=KeyboardInterrupt) as customers, \
+                self.assertRaises(KeyboardInterrupt):
+            setup.run_all(1)
+        customers.assert_called_once()
+
+    def test_only_run_all_accepts_concurrency_within_profile_count(self):
+        with redirect_stderr(StringIO()), patch.object(setup.subprocess, "run") as start:
+            for args in ("run all --concurrency 0", "run all --concurrency 6", "run all --concurrency 1.5",
+                         "resume all", "run day-30 --concurrency 2", "run avery --concurrency 2",
+                         "compare --concurrency 2", "--platform abc --concurrency 1"):
+                with self.subTest(args=args), patch("sys.argv", ["init.py", *args.split()]), \
+                        self.assertRaises(SystemExit) as stop:
+                    setup.main()
+                self.assertEqual(2, stop.exception.code)
+            start.assert_not_called()
+
     def test_compare_uses_only_local_matching_reports_and_distinguishes_attempts(self):
         folder = self.root / "runs/taylor"
         report = {"customer": "Taylor", "runId": "example", "outcome": "ESCALATED", "status": "FAILED",
@@ -225,8 +566,12 @@ class RetailStarterTest(unittest.TestCase):
             self.assertIn("NOT RUN", output.getvalue())
             start.assert_not_called()
             runner.save(folder, "launch.json", {"runId": "different"})
-            with self.assertRaisesRegex(ValueError, "saved result"):
+            self.save_profile("riley")
+            with redirect_stdout(StringIO()) as rows, self.assertRaisesRegex(ValueError, "saved result.*taylor"):
                 setup.compare()
+            self.assertIn("Invalid saved result", rows.getvalue())
+            self.assertIn("Riley", rows.getvalue())
+            self.assertIn("REGISTERED", rows.getvalue())
 
     def test_lost_launch_response_replays_same_native_sdk_request_once(self):
         definition = {"catalogAgentId": str(uuid4()), "draftVersion": 0, "draftSpecDigest": "sha256:" + "a" * 64}

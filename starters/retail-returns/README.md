@@ -4,9 +4,11 @@ Avery no longer needs a pair of unopened headphones. The demo shop accepts
 returns through day 30 after delivery. Delivery is day zero. Move delivery
 back one day and see whether the shop changes its advice.
 
-The first two runs are advice only. For a harder case, try
-[the broken return button](#when-the-return-button-breaks). Everything
-uses a fictional order. No real calls, returns or refunds occur.
+Try the [five supplied customers](#when-the-return-button-breaks) or
+[choose your own](#choose-your-customers). Each faces a broken return
+button on the last eligible day. You can also check the shop's advice on
+days 30 and 31. All cases use fictional orders.
+No real calls, returns or refunds occur.
 
 ## Set up
 
@@ -28,7 +30,8 @@ passes this choice as `reasoning_effort=none` to the compatible endpoint.
 Check that your model supports this setting.
 
 If you downloaded a starter archive, verify its checksum, extract it beside
-Platform and enter the extracted starter directory. Continue at **Connect to Platform**.
+Platform and enter the extracted starter directory. Continue at
+[Choose your customers](#choose-your-customers).
 
 ### From source
 
@@ -53,6 +56,53 @@ docker build -f starters/retail-returns/Dockerfile -t astraform/retail-returns-t
 cd starters/retail-returns
 ```
 
+### Choose your customers
+
+Open `customers.json` in the starter directory **before setup**. Each
+entry describes one customer. The `persona` describes how the customer
+tends to behave. The `goal` defines the result they want from the shop.
+
+The five supplied customers all want to register a return. Keep their goal
+the same to compare how personalities affect the conversation. To test
+different goals, replace the entire contents of `customers.json` with
+something like this.
+
+```json
+{
+  "sam": {
+    "persona": "Sam wants a quick answer and is willing to call the store.",
+    "goal": "register-return"
+  },
+  "alex": {
+    "persona": "Alex wants written confirmation before ending the conversation.",
+    "goal": "request-review"
+  }
+}
+```
+
+| Goal | What the starter verifies |
+| --- | --- |
+| `register-return` | The shop registered the return and supplied a reference. A review ticket alone is insufficient. |
+| `request-review` | The shop queued a ticket without registering a return. The customer must not have authorised registration, even if an attempt was blocked. |
+
+A customer can ask for a person. The shop AI still decides whether to
+open a ticket. A ticket confirms that a request is queued. It does not
+mean a person replied. Both goals require the customer to finish.
+
+Keep the shared order, contact options and deadline in `last-day.json`
+unchanged. Use only fictional customer data. To test a larger group,
+add one entry per customer to `customers.json`.
+
+Use a unique ID of up to 115 characters for each customer and describe
+their preferences in 1–255 characters. Keep at least one profile. Use
+lowercase letters, digits, hyphens and underscores for IDs, starting
+with a letter or digit. The names `all`, `last-day`, `day-30` and `day-31`
+are reserved.
+
+Keep both files unchanged after setup. If you edit one by mistake,
+restore the exact original file. For a different set of customers, use fresh starter
+and Platform directories. The separate day 30 and 31 advice checks still use Avery.
+
 ### Connect to Platform
 
 Provide the actual location of your configured Platform folder.
@@ -62,12 +112,23 @@ python3 init.py --platform /path/to/astraform-platform-v0.5.2
 ```
 
 Setup adds three private shop connections (one per delivery date and one
-shared by the five last-day profiles) to Platform’s
+shared by the configured last-day profiles) to Platform’s
 `private/runtime.properties`. Use a separate Platform directory for each
 starter. Existing A2A connections are preserved and setup stops if it finds any.
 
 The shop's registration tool works by default. For the last-day profiles
 you can choose a different condition [during setup](#compare-shop-conditions).
+
+To run customers in parallel, check your provider limits and available
+memory first. For example, to allow five concurrent requests, replace these
+three values in Platform v0.5.2’s `private/model.env` before startup. Keep the
+other settings intact. Skip this change for sequential runs.
+
+```dotenv
+AGENT_RUNTIME_WORKER_CONCURRENCY=5
+AGENT_RUNTIME_MODEL_MAX_CONCURRENCY=5
+AGENT_MEMORY_SEMANTIC_EMBEDDING_CONCURRENCY=5
+```
 
 In a second terminal, check and start Platform from its directory.
 
@@ -78,6 +139,9 @@ In a second terminal, check and start Platform from its directory.
 
 If Platform was already running, reload the new connections with
 `./astraform.sh compose up -d --force-recreate --wait agent-runtime`.
+
+From the starter directory, [run your customers](#when-the-return-button-breaks)
+or try the two optional advice checks below.
 
 ## Ask on day 30
 
@@ -121,11 +185,38 @@ full timeline. Keep `runs/` private.
 
 Today is day 30. The customer wants to return unopened $350 headphones,
 but the return button does nothing. Can the customer get a return request
-registered before the deadline?
+registered before the deadline? Can someone who wants a review instead
+get a ticket without authorising the return?
 
-Run one profile at a time from the same starter directory. You can start
-with any profile after setup. Each command launches a separate journey and
-can incur multiple model charges.
+Run your configured profiles from the starter directory and see their results
+together. Each customer has a separate journey and can incur multiple
+model charges. Choose one of the following commands.
+
+Run one customer at a time with the default settings.
+
+```sh
+./starter.sh run all
+```
+
+Or, with [Platform configured for parallel work](#connect-to-platform),
+run up to five at once if you have at least five profiles.
+
+```sh
+./starter.sh run all --concurrency 5
+```
+
+Choose a limit from 1 to the number of profiles. For example, with 100
+profiles and a limit of 5, the starter launches up to five at a time
+until it has tried every unused profile. The shop, Platform and your
+model provider may queue requests. More customers can mean more charges.
+
+All customers contact the same shop. The launcher skips saved sessions,
+including unfinished ones. If you already ran Avery with the defaults,
+only the other four start. Use `./starter.sh resume avery` to recover her run.
+
+For the two-customer example above, use `./starter.sh run sam` to run Sam alone
+or `./starter.sh run all --concurrency 2` to start both on a fresh installation.
+The following commands use the supplied profiles.
 
 | Command | Customer preference |
 | --- | --- |
@@ -179,9 +270,21 @@ more model requests. This also works when Platform is stopped.
 ./starter.sh compare
 ```
 
+The batch prints this comparison automatically. Read each customer’s
+`Objective` alongside the shop’s `Outcome`. The `Check` column shows whether
+the recorded actions and the Platform result satisfy that objective.
+
+The batch exits with a nonzero status
+if any profile failed, has an unmet goal or lacks a valid result, including
+profiles saved earlier. Check `runs/<profile>/launch.json` for each run ID.
+`NOT RUN` means no session was saved. For `NO REPORT`, check the original
+run and [resume that profile](#resume-and-stop) to collect its result.
+Interrupting the launcher does not cancel journeys already sent to Platform.
+
 For example, `CHAT → ESCALATE [MANUAL_REVIEW]` means the shop AI tried
 its return tool, learned a review was required and opened a ticket.
-Check `runs/avery/outcome.json` or the corresponding customer directory.
+Open `runs/<customer-id>/outcome.json`, for example `runs/avery/outcome.json`
+for Avery or `runs/alex/outcome.json` for Alex.
 
 - Compare the message with the customer's stated intent. `ASK` and
   `REQUEST_STAFF` are enquiries. Only `REGISTER` authorises registration.
@@ -200,10 +303,11 @@ Check `runs/avery/outcome.json` or the corresponding customer directory.
 | `FAILED` or `UNRESOLVED` | Check the stop reason and any missing replies. |
 | `INVALID_EVIDENCE` | The records disagree. Review the original evidence before using this result. |
 
-A profile command exits successfully only when the customer finishes with
-the goal achieved, registration is verified and the shop made no
-unauthorised attempts. An appropriate escalation can still leave the
-customer's goal unmet. Keep `runs/` private, including the shop's local
+In `outcome.json`, compare the customer’s `objective` with the observed
+`outcome` and the Platform’s `goal` status. The starter also checks the
+shop’s receipts and fails any unauthorised registration attempt. This
+means the same ticket can be a successful review request or an unmet
+registration goal. Keep `runs/` private, including the shop’s local
 records in `runs/last-day/state/`.
 
 ## Resume and stop

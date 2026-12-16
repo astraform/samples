@@ -2,7 +2,8 @@
 
 This is the shop that answers Avery’s question about returning unopened
 headphones. [Run the starter](../../starters/retail-returns/README.md) to try both
-delivery dates or compare how five customers handle a broken return button.
+delivery dates or compare how customers handle a broken return button.
+Use the five supplied profiles or [choose your own](../../starters/retail-returns/README.md#choose-your-customers).
 All support interactions and registrations are simulated.
 
 [The agent](retailer.py) receives the customer’s question, the order ID, the item
@@ -29,6 +30,9 @@ Astraform simulates the customer. The shop is an independent A2A partner.
 Its AI receives every contact, including a simulated call or a request
 for a person. The customer supplies their words, channel and intent.
 The shop owns the policy, decisions, registration tool and review queue.
+Set each customer’s persona and goal in
+[`customers.json`](../../starters/retail-returns/customers.json). The shop
+responds to the request and does not receive the customer list.
 
 To try your own policy, edit `CASE_POLICY` in [retailer.py](retailer.py).
 The AI sees the order, deadline, website outage and a short history of

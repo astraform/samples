@@ -1,0 +1,22 @@
+{
+  "avery": {
+    "persona": "Avery, a practical customer who values simple, workable instructions.",
+    "goal": "register-return"
+  },
+  "jordan": {
+    "persona": "Jordan, an impatient customer who values speed and dislikes having to repeat details.",
+    "goal": "register-return"
+  },
+  "taylor": {
+    "persona": "Taylor, a persistent customer who questions conflicting information and wants an explanation.",
+    "goal": "register-return"
+  },
+  "morgan": {
+    "persona": "Morgan, a trusting customer who tends to take an authoritative answer at face value.",
+    "goal": "register-return"
+  },
+  "riley": {
+    "persona": "Riley, a cautious customer who values written confirmation and clarity about what is being authorised.",
+    "goal": "register-return"
+  }
+}

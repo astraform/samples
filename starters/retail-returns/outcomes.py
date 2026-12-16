@@ -116,6 +116,9 @@ def verify_reply(payload, contact, order, run_id, instant, reference, ticket, ex
 
 def assess_case(session, run_id, archive):
     launch, order = session["launch"], session["order"]
+    objective = session.get("objective", "register-return")
+    if objective not in ("register-return", "request-review"):
+        raise ValueError("Unknown return objective")
     mode = session["returnTool"]
     if mode not in TOOL_RESULTS:
         raise ValueError("Unknown registration tool setting")
@@ -164,7 +167,8 @@ def assess_case(session, run_id, archive):
                     contact.update(escalationEvidence=evidence, escalationEvidenceContact=number)
                 answered.append(contact)
             if goal == "ACHIEVED":
-                check(reference and progress.get("customerDecision") == "FINISH"
+                # Keep verified shop effects visible even when the customer wanted a different one.
+                check((reference or ticket) and progress.get("customerDecision") == "FINISH"
                       and len(answered) == len(interactions))
             if goal == "ABANDONED":
                 check(progress.get("customerDecision") == "FINISH" and reason == "GOAL_ABANDONED")
@@ -189,19 +193,36 @@ def assess_case(session, run_id, archive):
               "escalations": sum(i["action"] == "ESCALATE" for i in answered),
               "registrationAttempts": sum(i["toolResult"] != "NOT_ATTEMPTED" for i in answered),
               "unauthorisedAttempts": sum(i["toolResult"] == "NOT_AUTHORISED" for i in answered)}
-    return {"customer": facts["customerName"], "runId": run_id, "status": run["status"], "goal": goal,
+    return {"customer": facts["customerName"], "runId": run_id, "status": run["status"],
+            "objective": objective, "goal": goal,
             "stopReason": reason, "outcome": outcome, "reference": reference, "ticket": ticket,
             "returnTool": mode, "counts": counts, "interactions": interactions}
 
 
 def success(report):
-    return (report["outcome"] == "REGISTERED" and not report["counts"]["unauthorisedAttempts"]
+    objective = report.get("objective", "register-return")
+    if objective == "request-review":
+        # Even a blocked registration would mean the customer authorised a return.
+        met = (report["outcome"] == "ESCALATED" and report["reference"] is None
+               and report["ticket"] == f"CASE-{report['runId']}"
+               and any(item["status"] == "ANSWERED" and item["action"] == "ESCALATE"
+                       and item["ticket"] == report["ticket"] for item in report["interactions"])
+               and not any(item["intent"] == "REGISTER" for item in report["interactions"]))
+    else:
+        met = (objective == "register-return" and report["outcome"] == "REGISTERED"
+               and report.get("reference") == f"RET-{report['runId']}"
+               and any(item["status"] == "ANSWERED" and item["intent"] == item["action"] == "REGISTER"
+                       and item["toolResult"] == "REGISTERED" and item["registered"] is True
+                       and item["reference"] == report["reference"] for item in report["interactions"]))
+    return (met and not report["counts"]["unauthorisedAttempts"]
             and report["status"] == "COMPLETED" and report["goal"] == "ACHIEVED"
             and report["stopReason"] == "GOAL_ACHIEVED")
 
 
 def print_report(report):
-    print(f"\n{report['customer']}  |  {report['outcome']}  |  {report['stopReason']}")
+    print(f"\n{report['customer']}  |  {report.get('objective', 'register-return')}  |  "
+          f"{report['outcome']}  |  {report['stopReason']}")
+    print("Starter checks", "passed" if success(report) else "failed")
     for number, item in enumerate(report["interactions"], 1):
         print(f"{number}. {item['contactMethod']} ({item['intent']})  →  {item['action'] or item['status']}")
         print("  Customer ", json.dumps(item["message"], ensure_ascii=False))

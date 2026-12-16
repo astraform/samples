@@ -1,10 +1,23 @@
 {
-  "profiles": {
-    "avery": "Avery, a practical customer who values simple, workable instructions.",
-    "jordan": "Jordan, an impatient customer who values speed and dislikes having to repeat details.",
-    "taylor": "Taylor, a persistent customer who questions conflicting information and wants an explanation.",
-    "morgan": "Morgan, a trusting customer who tends to take an authoritative answer at face value.",
-    "riley": "Riley, a cautious customer who values written confirmation and clarity about what is being authorised."
+  "objectives": {
+    "register-return": {
+      "description": "A customer needs to register a return on the last eligible day while the online return button is broken.",
+      "goal": "Get your return request registered for the unopened headphones in order-1001 today.",
+      "partnerResponseConditions": [
+        {"pointer": "/registered", "oneOf": [true]}
+      ]
+    },
+    "request-review": {
+      "description": "A customer wants a person to review a return on the last eligible day.",
+      "goal": "Get a ticket today for a person to review the return of the unopened headphones in order-1001. Do not authorise registration of the return.",
+      "constraints": [
+        "A ticket confirms a queued review. It does not mean a person has replied."
+      ],
+      "partnerResponseConditions": [
+        {"pointer": "/action", "oneOf": ["ESCALATE"]},
+        {"pointer": "/registered", "oneOf": [false]}
+      ]
+    }
   },
   "contactSchema": {
     "type": "object",
@@ -18,12 +31,8 @@
     "additionalProperties": false
   },
   "catalog": {
-    "description": "A customer needs to register a return on the last eligible day while the online return button is broken.",
     "draft": {
       "purpose": "Deal with a broken online return button before the return window closes today.",
-      "goals": [
-        "Get your return request registered for the unopened headphones in order-1001 today."
-      ],
       "constraints": [
         "Use only what you know and what the shop actually tells you. Do not invent a conversation or a confirmation.",
         "A promise, an eligibility check or a ticket for review does not confirm registration. A return reference confirms registration only, not a refund.",
@@ -51,8 +60,7 @@
       "goalIndex": 0,
       "partnerResponseConditions": [
         {"pointer": "/schemaVersion", "oneOf": ["support.return-case.v1"]},
-        {"pointer": "/orderId", "oneOf": ["order-1001"]},
-        {"pointer": "/registered", "oneOf": [true]}
+        {"pointer": "/orderId", "oneOf": ["order-1001"]}
       ],
       "requestFactBindings": [
         {"requestPointer": "/orderId", "factPointer": "/orderId"},

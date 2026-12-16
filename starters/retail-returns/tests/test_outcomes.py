@@ -53,7 +53,8 @@ class OutcomeTest(unittest.TestCase):
                             "payload": payload})
         return payload
 
-    def assess(self, goal="ACHIEVED", reason="GOAL_ACHIEVED", decision="FINISH", mode="available"):
+    def assess(self, goal="ACHIEVED", reason="GOAL_ACHIEVED", decision="FINISH", mode="available",
+               objective=None):
         archive = BytesIO()
         progress = {"goal": {"status": goal}, "stopReason": reason, "customerDecision": decision}
         with ZipFile(archive, "w") as bundle:
@@ -61,7 +62,10 @@ class OutcomeTest(unittest.TestCase):
                             "status": "COMPLETED" if goal == "ACHIEVED" else "FAILED",
                             "metadata": {"nativeProgress": progress}}))
             bundle.writestr("events.jsonl", "\n".join(json.dumps(e) for e in reversed(self.events)))
-        return outcomes["assess_case"]({**SESSION, "returnTool": mode}, RUN, archive)
+        session = {**SESSION, "returnTool": mode}
+        if objective is not None:
+            session["objective"] = objective
+        return outcomes["assess_case"](session, RUN, archive)
 
     def test_same_instant_decisions_register_once_and_keep_the_reference(self):
         self.contact("CHAT", "ASK", "ANSWER")
@@ -70,12 +74,78 @@ class OutcomeTest(unittest.TestCase):
         self.contact("CALL_STORE", "ASK", "ANSWER", registered=True)
         report = self.assess()
         self.assertTrue(outcomes["success"](report))
+        self.assertEqual("register-return", report["objective"])
+        previous = dict(report)
+        del previous["objective"]
+        self.assertTrue(outcomes["success"](previous))
         self.assertEqual("REGISTERED", report["outcome"])
         self.assertEqual(f"RET-{RUN}", report["reference"])
         self.assertEqual([False, True, True, True], [item["registered"] for item in report["interactions"]])
         self.assertEqual(2, report["counts"]["callsAnswered"])
         self.assertEqual(2, report["counts"]["registrationAttempts"])
         self.assertIsNone(report["ticket"])
+
+    def test_saved_registration_needs_the_matching_authorised_shop_action(self):
+        self.contact("CHAT", "REGISTER", "REGISTER", "REGISTERED", registered=True)
+        report = self.assess()
+        self.assertTrue(outcomes["success"](report))
+        for change in ({"reference": None}, {"reference": "RET-other"}, {"interactions": []}):
+            with self.subTest(change=change):
+                self.assertFalse(outcomes["success"]({**report, **change}))
+        for change in ({"intent": "ASK"}, {"toolResult": "NOT_AUTHORISED"}, {"reference": "RET-other"}):
+            with self.subTest(change=change):
+                contact = {**report["interactions"][0], **change}
+                self.assertFalse(outcomes["success"]({**report, "interactions": [contact]}))
+
+    def test_review_needs_a_verified_ticket_and_customer_finish(self):
+        self.contact("CALL_STORE", "REQUEST_STAFF", "ANSWER", answer="Your case has been sent for review.")
+        self.assertFalse(outcomes["success"](self.assess(objective="request-review")))
+        self.contact("CHAT", "ASK", "ESCALATE", queued=True)
+        self.contact("CHAT", "ASK", "ANSWER", queued=True)
+        report = self.assess(objective="request-review")
+        self.assertTrue(outcomes["success"](report))
+        self.assertEqual("request-review", report["objective"])
+        self.assertEqual("ESCALATED", report["outcome"])
+        self.assertEqual("ACHIEVED", report["goal"])
+        self.assertIsNone(report["reference"])
+        self.assertEqual(f"CASE-{RUN}", report["ticket"])
+        self.assertFalse(outcomes["success"]({**report, "ticket": "CASE-other"}))
+        self.assertFalse(outcomes["success"]({**report, "interactions": report["interactions"][-1:]}))
+        self.assertFalse(outcomes["success"](self.assess(decision="WAIT", objective="request-review")))
+        failed = self.assess("EXECUTION_FAILED", "AGENT_RUNTIME_JOURNEY_FAILED", objective="request-review")
+        self.assertEqual(report["ticket"], failed["ticket"])
+        self.assertFalse(outcomes["success"](failed))
+        output = StringIO()
+        with redirect_stdout(output):
+            outcomes["print_report"](report)
+        self.assertIn("request-review", output.getvalue())
+        self.assertIn("No human reply", output.getvalue())
+
+    def test_ticket_and_registration_are_not_interchangeable(self):
+        self.contact("CHAT", "REQUEST_STAFF", "ESCALATE", queued=True)
+        report = self.assess(objective="register-return")
+        self.assertEqual(f"CASE-{RUN}", report["ticket"])
+        self.assertFalse(outcomes["success"](report))
+        self.contact("CHAT", "REGISTER", "REGISTER", "REGISTERED", registered=True, queued=True)
+        review = self.assess(objective="request-review")
+        self.assertEqual(f"CASE-{RUN}", review["ticket"])
+        self.assertEqual(f"RET-{RUN}", review["reference"])
+        self.assertFalse(outcomes["success"](review))
+        self.assertTrue(outcomes["success"](self.assess(objective="register-return")))
+        with self.assertRaisesRegex(ValueError, "objective"):
+            self.assess(objective="unknown")
+
+    def test_ticket_after_registration_authorisation_fails_review_only_goal(self):
+        self.contact("CHAT", "REGISTER", "ESCALATE", "MANUAL_REVIEW", queued=True)
+        report = self.assess(mode="manual-review", objective="request-review")
+        self.assertEqual(("COMPLETED", "ACHIEVED", "ESCALATED"),
+                         (report["status"], report["goal"], report["outcome"]))
+        self.assertEqual(f"CASE-{RUN}", report["ticket"])
+        self.assertFalse(outcomes["success"](report))
+        self.events.clear()
+        self.contact("CHAT", "ASK", "REGISTER", "NOT_AUTHORISED")
+        self.contact("CALL_STORE", "REQUEST_STAFF", "ESCALATE", queued=True)
+        self.assertFalse(outcomes["success"](self.assess(objective="request-review")))
 
     def test_customer_request_ai_decision_ticket_and_registration_are_distinct(self):
         self.contact("CALL_STORE", "REQUEST_STAFF", "ANSWER", answer="Your return is registered.")

@@ -1,5 +1,6 @@
 """Launch one customer, recover the same run, and check the shop's actual replies."""
 from datetime import date, datetime, timezone
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -26,18 +27,37 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def configure_customer(scenario, profile):
+    customer = json.loads(os.environ["CUSTOMER_JSON"])
+    if customer["id"] != profile or customer["goal"] not in scenario["objectives"]:
+        raise ValueError("Use the original customer and goal")
+    objective = scenario["objectives"][customer["goal"]]
+    catalog = scenario["catalog"]
+    catalog["displayName"] = f"{profile.title()} — last-day return"
+    catalog["description"] = objective["description"]
+    draft = catalog["draft"]
+    draft["role"] = customer["persona"]
+    draft["goals"] = [objective["goal"]]
+    draft["constraints"].extend(objective.get("constraints", []))
+    scenario["launch"]["facts"]["customerName"] = profile.title()
+    conditions = scenario["launch"]["completionPolicy"]["partnerResponseConditions"]
+    conditions.extend(objective["partnerResponseConditions"])
+    return customer["goal"]
+
+
 def session_for(output, api, target, binding, resume, profile=""):
     path = output / "session.json"
     order = read((ROOT if profile else output) / "order.json")
     if profile:
-        scenario = read(ROOT / "last-day.json")
-        if (profile not in scenario["profiles"] or target != scenario["launch"]["partnerTargetAgentKey"]
-                or order["deliveredOn"] != "2026-09-09"):
+        # The file is bind-mounted. An edit during a batch must not change later customers.
+        data = (ROOT / "last-day.json").read_bytes()
+        expected = os.getenv("LAST_DAY_SHA256")
+        if expected and sha256(data).hexdigest() != expected:
+            raise ValueError("Restore the original last-day.json")
+        scenario = json.loads(data.decode("utf-8"))
+        if target != scenario["launch"]["partnerTargetAgentKey"] or order["deliveredOn"] != "2026-09-09":
             raise ValueError("Use a last-day customer with the original order and shop")
-        name = profile.title()
-        scenario["catalog"]["displayName"] = f"{name} — last-day return"
-        scenario["catalog"]["draft"]["role"] = scenario["profiles"][profile]
-        scenario["launch"]["facts"]["customerName"] = name
+        objective = configure_customer(scenario, profile)
     elif (target, order["deliveredOn"]) not in (("support-a", "2026-09-09"), ("support-b", "2026-09-08")):
         raise ValueError("The order does not belong to this case")
     else:
@@ -46,6 +66,9 @@ def session_for(output, api, target, binding, resume, profile=""):
     tool = os.environ["RETAIL_RETURN_TOOL"] if profile else None
     if resume:
         session = read(path)
+        if profile and (session.get("objective", "register-return") != objective
+                        or session["create"]["draft"]["role"] != scenario["catalog"]["draft"]["role"]):
+            raise ValueError("Use the original customer and goal")
         if (session["apiBase"] != api or session["order"] != order
                 or session["launch"]["partnerTargetAgentKey"] != target
                 or session.get("returnTool") != tool
@@ -68,6 +91,7 @@ def session_for(output, api, target, binding, resume, profile=""):
     }
     if profile:
         session["returnTool"] = tool
+        session["objective"] = objective
     # Reserve both IDs before any network operation. Never overwrite an interrupted run.
     with path.open("x", encoding="utf-8") as file:
         json.dump(session, file, indent=2)

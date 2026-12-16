@@ -58,6 +58,28 @@ class RetailPackagingTest(unittest.TestCase):
                                platform_release=self.configuration["platformRelease"])
             verify.assert_not_called()
 
+    def test_unusable_customer_configuration_prevents_packaging_before_image_checks(self):
+        for name in ("scenario.json", "last-day.json"):
+            path = retail.FILES[name]
+            (self.directory / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, self.directory / path)
+        customers = self.directory / retail.FILES["customers.json"]
+        with patch.object(retail, "ROOT", self.directory), patch.object(retail, "verify_images") as verify:
+            for value in (None, {}, {"sam": {"persona": "Sam", "goal": "unknown"}}):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    if value is not None:
+                        retail.write_json(customers, value)
+                    retail.package("v0.0.0-local", self.images, self.directory / "out", local_verification=True)
+            shutil.copyfile(ROOT / retail.FILES["customers.json"], customers)
+            scenario = self.directory / retail.FILES["last-day.json"]
+            shared = json.loads(scenario.read_text())
+            del shared["objectives"]["request-review"]
+            retail.write_json(scenario, shared)
+            with self.assertRaisesRegex(ValueError, "request-review"):
+                retail.package("v0.0.0-local", self.images, self.directory / "out", local_verification=True)
+            verify.assert_not_called()
+            self.assertFalse((self.directory / "out").exists())
+
     def test_reviewed_selector_builds_a_reproducible_standalone_archive(self):
         starter = self.selection
         arguments = ["--scenario", "returns", "--platform-release", self.configuration["platformRelease"]]
@@ -95,6 +117,9 @@ class RetailPackagingTest(unittest.TestCase):
         spec.loader.exec_module(initializer)
         shutil.rmtree(source)
         inputs = initializer.starter_inputs()
+        customers, _ = initializer.load_customers(output / bundle / "customers.json")
+        self.assertEqual(customers, json.loads((ROOT / retail.FILES["customers.json"]).read_text()))
+        self.assertNotIn("profiles", json.loads((output / bundle / "last-day.json").read_text()))
         self.assertEqual(inputs["TOOLS_IMAGE"], self.images["tools"])
         self.assertEqual(Path(inputs["RETAIL_AGENT_DIR"]), output / bundle)
         self.assertEqual(Path(inputs["RETAIL_INTEGRATION_DIR"]), output / bundle)
@@ -121,7 +146,7 @@ class RetailPackagingTest(unittest.TestCase):
                                  "LICENSE", "NOTICE", "README.md", "RELEASE-NOTES.md", "bundle-manifest.json",
                                  "starter-config.json", "image-lock.json", "release.env", "compose.yaml",
                                  "init.py", "starter.sh", "scenario.json", "order.json", "retailer.py",
-                                 "run-customer.py", "customer-run-evidence.py", "last-day.json", "outcomes.py")})
+                                 "run-customer.py", "customer-run-evidence.py", "last-day.json", "customers.json", "outcomes.py")})
             for name, relative in retail.FILES.items():
                 self.assertEqual(read(name), (ROOT / relative).read_bytes(), name)
 

@@ -1,19 +1,109 @@
 """Configure the demo shop and run a case with the supplied SDK image."""
 import argparse
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date, timedelta
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
 SHOPS = {"day-30": "support-a", "day-31": "support-b", "last-day": "support-c"}
-PROFILES = ("avery", "jordan", "taylor", "morgan", "riley")
+OBJECTIVES = ("register-return", "request-review")
 RETURN_TOOLS = ("available", "manual-review", "unavailable")
 A2A = "simulation.event.runtime.a2a."
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Use unique JSON fields and customer IDs")
+    return fields
+
+
+def check_profile_ids(names):
+    # IDs are both directory names and registry keys with a generated 13-character suffix.
+    if not names:
+        raise ValueError("Set at least one customer in customers.json")
+    for name in names:
+        if (not isinstance(name, str) or not re.fullmatch("[a-z0-9][a-z0-9_-]{0,114}", name)
+                or name in SHOPS or name == "all"):
+            raise ValueError("Use lowercase customer IDs in customers.json without reserved case names")
+
+
+def load_customers(path):
+    data = path.read_bytes()
+    customers = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(customers, dict):
+        raise ValueError("Specify a JSON object keyed by customer ID in customers.json")
+    check_profile_ids(customers)
+    for name, customer in customers.items():
+        if not isinstance(customer, dict) or set(customer) != {"persona", "goal"}:
+            raise ValueError(f"Specify only persona and goal for {name} in customers.json")
+        role = customer["persona"]
+        if (not isinstance(role, str) or not role.strip() or len(role) > 255
+                or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]", role)):
+            raise ValueError(f"Give {name} a nonblank persona of up to 255 characters in customers.json")
+        if customer["goal"] not in OBJECTIVES:
+            raise ValueError(f"Choose register-return or request-review for {name} in customers.json")
+    return customers, sha256(data).hexdigest()
+
+
+def load_last_day(path):
+    data = path.read_bytes()
+    scenario = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(scenario, dict) or "profiles" in scenario:
+        raise ValueError("Use the shared last-day.json and define customers in customers.json")
+    objectives = scenario.get("objectives")
+    if not isinstance(objectives, dict) or set(objectives) != set(OBJECTIVES):
+        raise ValueError("Define register-return and request-review in last-day.json")
+    for name, objective in objectives.items():
+        if (not isinstance(objective, dict)
+                or not all(isinstance(objective.get(k), str) and objective[k].strip() for k in ("goal", "description"))
+                or not isinstance(objective.get("constraints", []), list)
+                or any(not isinstance(c, str) or not c.strip() for c in objective.get("constraints", []))):
+            raise ValueError(f"Check the {name} objective in last-day.json")
+        conditions = objective.get("partnerResponseConditions")
+        if (not isinstance(conditions, list) or not conditions
+                or any(not isinstance(c, dict) or set(c) != {"pointer", "oneOf"}
+                       or not isinstance(c["pointer"], str) or not c["pointer"].startswith("/")
+                       or not isinstance(c["oneOf"], list) or not c["oneOf"] for c in conditions)):
+            raise ValueError(f"Check the {name} response conditions in last-day.json")
+    return scenario, sha256(data).hexdigest()
+
+
+def saved_objectives(connection):
+    profiles = connection.get("profiles")
+    if profiles is None:
+        # Original installations stored one directory per customer, all seeking registration.
+        profiles = sorted(p.name for p in (ROOT / "runs").iterdir() if p.is_dir() and p.name not in SHOPS)
+    if not isinstance(profiles, (dict, list)):
+        raise ValueError("Check the customer list in runs/connection.json")
+    check_profile_ids(profiles)
+    if isinstance(profiles, list):
+        if len(set(profiles)) != len(profiles):
+            raise ValueError("Duplicate customer IDs in runs/connection.json")
+        return dict.fromkeys(profiles, "register-return")
+    if any(goal not in OBJECTIVES for goal in profiles.values()):
+        raise ValueError("Check customer goals in runs/connection.json")
+    return profiles
+
+
+def configured_customers(connection):
+    customers, digest = load_customers(ROOT / "customers.json")
+    if (connection.get("customersSha256", digest) != digest
+            or saved_objectives(connection) != {key: value["goal"] for key, value in customers.items()}):
+        raise ValueError("Restore the original customers.json or configure a fresh installation")
+    if ("lastDaySha256" in connection
+            and sha256((ROOT / "last-day.json").read_bytes()).hexdigest() != connection["lastDaySha256"]):
+        raise ValueError("Restore the original last-day.json or configure a fresh installation")
+    return customers
 
 
 def env(path):
@@ -99,6 +189,8 @@ def model_settings(platform):
 def initialize(platform, return_tool="available"):
     if return_tool not in RETURN_TOOLS:
         raise ValueError("Choose a supported return tool setting")
+    customers, digest = load_customers(ROOT / "customers.json")
+    last_day, scenario_digest = load_last_day(ROOT / "last-day.json")
     platform = platform.resolve()
     project = env(platform / ".env")["COMPOSE_PROJECT_NAME"]
     if not re.fullmatch("[a-z0-9][a-z0-9_-]{0,62}", project):
@@ -116,9 +208,6 @@ def initialize(platform, return_tool="available"):
     order = json.loads((Path(inputs["RETAIL_PROVIDER_DIR"]) / "order.json").read_text())
     if order != {"orderId": "order-1001", "item": "headphones", "deliveredOn": "2026-09-09"}:
         raise ValueError("Use the original day 30 order")
-    last_day = json.loads((ROOT / "last-day.json").read_text())
-    if set(last_day["profiles"]) != set(PROFILES):
-        raise ValueError("Check the customer profiles in last-day.json")
     schema = json.dumps(last_day["contactSchema"], separators=(",", ":"))
     runs = ROOT / "runs"
     runs.mkdir(mode=0o700, exist_ok=False)
@@ -134,25 +223,27 @@ def initialize(platform, return_tool="available"):
             snapshot["deliveredOn"] = (date.fromisoformat(order["deliveredOn"]) - timedelta(days=1)).isoformat()
         (runs / case / "state").mkdir(mode=0o700, parents=True)
         (runs / case / "order.json").write_text(json.dumps(snapshot, indent=2) + "\n")
-    for profile in PROFILES:
+    for profile in customers:
         (runs / profile).mkdir(mode=0o700)
-    (runs / "connection.json").write_text(json.dumps(
-        {"platform": str(platform), "project": project, "name": name, "returnTool": return_tool}, indent=2) + "\n")
+    connection = {"platform": str(platform), "project": project, "name": name, "returnTool": return_tool,
+                  "profiles": {key: value["goal"] for key, value in customers.items()},
+                  "customersSha256": digest, "lastDaySha256": scenario_digest}
+    (runs / "connection.json").write_text(json.dumps(connection, indent=2) + "\n")
     with runtime.open("a", encoding="utf-8") as stream:
         stream.write("\n".join(lines) + "\n")
-    print("Retail returns configured. Start Platform before running ./starter.sh run day-30.")
+    first = next(iter(customers))
+    print(f"Retail returns configured. Start Platform, then use ./starter.sh run {first} or ./starter.sh run all.")
 
 
-def compose(action, case):
-    connection = json.loads((ROOT / "runs/connection.json").read_text())
+def compose_settings(connection, action, shop_case):
     platform = Path(connection["platform"])
     project = connection["project"]
-    shop_case = "last-day" if case in PROFILES else case
     target = SHOPS[shop_case]
     shop = connection["name"] + "-" + target
     inputs = starter_inputs(require_files=action != "down")
-    settings = dict(os.environ, **inputs, CASE=case, SHOP_NAME=shop,
-                    SHOP_DATA=shop_case, CUSTOMER_PROFILE=case if case in PROFILES else "",
+    settings = dict(os.environ, **inputs, CASE=shop_case, SHOP_NAME=shop,
+                    SHOP_DATA=shop_case, CUSTOMER_PROFILE="", CUSTOMER_JSON="",
+                    LAST_DAY_SHA256=connection.get("lastDaySha256", ""),
                     RETAIL_CASE_DB="/cases/returns.sqlite3" if shop_case == "last-day" else "",
                     RETAIL_RETURN_TOOL=connection["returnTool"] if shop_case == "last-day" else "available",
                     STATE_ACCESS="rw" if shop_case == "last-day" else "ro",
@@ -160,7 +251,7 @@ def compose(action, case):
                     LOCAL_UID=str(os.getuid()), LOCAL_GID=str(os.getgid()))
     command = ["docker", "compose", "--project-name", shop, "--env-file", os.devnull, "-f", str(ROOT / "compose.yaml")]
     if action == "down":
-        return subprocess.call([*command, "down"], env=settings)
+        return command, settings
     if project != env(platform / ".env")["COMPOSE_PROJECT_NAME"]:
         raise ValueError("Use the original Platform installation")
     prefix = f"{A2A}targets.{target}."
@@ -169,43 +260,144 @@ def compose(action, case):
     if binding["binding-revision"] != shop or binding["base-url"] != f"http://{shop}:8099":
         raise ValueError("The configured retailer has changed")
     settings.update(model_settings(platform), RETAIL_AGENT_TOKEN=binding["token"])
+    return command, settings
+
+
+def customer_settings(settings, name, customer):
+    # Pass one record to the customer container and keep literal dollars out of Compose interpolation.
+    payload = json.dumps({"id": name, **customer}, ensure_ascii=True).replace("$", r"\u0024")
+    return dict(settings, CASE=name, CUSTOMER_PROFILE=name, CUSTOMER_JSON=payload)
+
+
+def compose(action, case):
+    connection = json.loads((ROOT / "runs/connection.json").read_text())
+    customer = None
+    if case not in SHOPS:
+        customer = configured_customers(connection).get(case)
+        if customer is None:
+            raise ValueError("Choose a configured customer ID from customers.json")
+    command, settings = compose_settings(connection, action, "last-day" if customer else case)
+    if action == "down":
+        return subprocess.call([*command, "down"], env=settings)
     exists = (ROOT / "runs" / case / "session.json").exists()
     if (action == "resume") != exists:
         raise ValueError(f"Use ./starter.sh {'resume' if exists else 'run'} {case}")
     subprocess.run([*command, "up", "-d", "--wait", "retailer"], env=settings, check=True)
+    if customer:
+        settings = customer_settings(settings, case, customer)
     return subprocess.call([*command, "run", "--rm", "-T", "customer", action], env=settings)
 
 
-def compare():
-    """Show saved outcomes without starting services or making model calls."""
-    print(f"{'Customer':<10} {'Outcome':<18} {'Platform':<12} {'Ticket':<8} Channel → Shop action [return tool]")
-    for profile in PROFILES:
+def run_all(concurrency):
+    """Launch only fresh profiles. A saved session always requires explicit recovery."""
+    connection = json.loads((ROOT / "runs/connection.json").read_text())
+    profiles = configured_customers(connection)
+    if not 1 <= concurrency <= len(profiles):
+        raise argparse.ArgumentTypeError(f"Choose --concurrency between 1 and {len(profiles)}")
+    pending = deque()
+    for profile in profiles:
         folder = ROOT / "runs" / profile
+        if (folder / "session.json").is_file():
+            print(f"{profile.title()} already started. Keeping the saved session.")
+        elif any(folder.iterdir()):
+            raise ValueError(f"Check runs/{profile} before continuing. Files exist without a session.")
+        else:
+            pending.append(profile)
+
+    failed = False
+    if pending:
+        command, settings = compose_settings(connection, "run", "last-day")
+        subprocess.run([*command, "up", "-d", "--wait", "retailer"], env=settings, check=True)
+        customer = [*command, "run", "--rm", "-T", "--no-deps", "customer", "run"]
+        # Queue no extra work. Interrupting the batch must leave unstarted customers untouched.
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            active = {}
+            while pending or active:
+                while pending and len(active) < concurrency:
+                    profile = pending.popleft()
+                    print(f"Starting {profile.title()}. See runs/{profile}/launch.json for the run ID.", flush=True)
+                    child = pool.submit(
+                        subprocess.call, customer, env=customer_settings(settings, profile, profiles[profile]),
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+                    active[child] = profile
+                for child in wait(active, return_when=FIRST_COMPLETED).done:
+                    profile = active.pop(child)
+                    try:
+                        code = child.result()
+                    except OSError:
+                        code = 1
+                    if code:
+                        failed = True
+                        print(f"{profile.title()} did not succeed. Check runs/{profile} and the summary.", flush=True)
+    return 0 if compare(batch=True) and not failed else 1
+
+
+def compare(*, batch=False):
+    """Show saved outcomes without starting services or making model calls."""
+    passed = True
+    invalid = []
+    success = runpy.run_path(str(ROOT / "outcomes.py"))["success"]
+    connection = json.loads((ROOT / "runs/connection.json").read_text())
+    print(f"{'Customer':<10} {'Objective':<16} {'Outcome':<18} {'Platform':<12} "
+          f"{'Check':<6} {'Ticket':<8} Channel → Shop action [return tool]")
+    for profile, objective in saved_objectives(connection).items():
+        folder = ROOT / "runs" / profile
+        label = f"{profile.title():<10} {objective:<16}"
         if not (folder / "outcome.json").is_file():
             status = "NO REPORT" if (folder / "session.json").exists() else "NOT RUN"
-            print(f"{profile.title():<10} {status}")
+            passed = False
+            if batch:
+                action = "resume" if status == "NO REPORT" else "run"
+                status += f" — Check setup, then use ./starter.sh {action} {profile}"
+            print(f"{label} {status}")
             continue
-        report = json.loads((folder / "outcome.json").read_text())
-        launch = json.loads((folder / "launch.json").read_text())
-        if report["customer"] != profile.title() or report["runId"] != launch["runId"]:
-            raise ValueError(f"Check the saved result for {profile}")
-        steps = []
-        for step in report["interactions"]:
-            if step["status"] == "ANSWERED":
-                tool = "" if step["toolResult"] == "NOT_ATTEMPTED" else f" [{step['toolResult']}]"
-                steps.append(f"{step['contactMethod']} → {step['action']}{tool}")
-        ticket = "QUEUED" if report["ticket"] else "—"
-        print(f"{profile.title():<10} {report['outcome']:<18} {report['status']:<12} "
-              f"{ticket:<8} {', '.join(steps) or '—'}")
+        try:
+            report = json.loads((folder / "outcome.json").read_text())
+            launch = json.loads((folder / "launch.json").read_text())
+            if (report["customer"] != profile.title() or report["runId"] != launch["runId"]
+                    or report.get("objective", "register-return") != objective):
+                raise ValueError(f"Check the saved result for {profile}")
+            if batch:
+                session = json.loads((folder / "session.json").read_text())
+                if (session["launch"]["requestId"] != launch["requestId"]
+                        or session.get("objective", "register-return") != objective):
+                    raise ValueError(f"Check the saved session for {profile}")
+            check = "PASS" if success(report) else "FAIL"
+            if check != "PASS":
+                passed = False
+            steps = []
+            for step in report["interactions"]:
+                if step["status"] == "ANSWERED":
+                    tool = "" if step["toolResult"] == "NOT_ATTEMPTED" else f" [{step['toolResult']}]"
+                    steps.append(f"{step['contactMethod']} → {step['action']}{tool}")
+            ticket = "QUEUED" if report["ticket"] else "—"
+            print(f"{label} {report['outcome']:<18} {report['status']:<12} "
+                  f"{check:<6} {ticket:<8} {', '.join(steps) or '—'}")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            passed = False
+            invalid.append(profile)
+            print(f"{label} Invalid saved result. Check runs/{profile} before resuming.")
+    if invalid and not batch:
+        raise ValueError(f"Check the saved results for {', '.join(invalid)}")
+    return passed
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", type=Path, help="Freshly configured Platform directory")
-    parser.add_argument("--return-tool", choices=RETURN_TOOLS, help="Shop registration tool condition for all five profiles")
+    parser.add_argument("--return-tool", choices=RETURN_TOOLS, help="Shop registration tool condition for all profiles")
     parser.add_argument("action", nargs="?", choices=["run", "resume", "compare", "down"])
-    parser.add_argument("case", nargs="?", choices=["day-30", "day-31", *PROFILES])
+    parser.add_argument("case", nargs="?", help="Customer ID from customers.json, all, day-30 or day-31")
+    parser.add_argument("--concurrency", type=int,
+                        help="Maximum simultaneous customers for run all (1 through profile count, default 1)")
     args = parser.parse_args()
+    if args.case == "all" or args.concurrency is not None:
+        if args.action != "run" or args.case != "all" or args.platform or args.return_tool:
+            parser.error("Use ./starter.sh run all [--concurrency N]")
+        try:
+            return run_all(1 if args.concurrency is None else args.concurrency)
+        except argparse.ArgumentTypeError as error:
+            parser.error(str(error))
     if args.return_tool and not args.platform:
         parser.error("Set --return-tool with --platform during setup")
     if args.platform and not args.action:
@@ -215,6 +407,8 @@ def main():
     elif not args.platform and args.action == "compare" and not args.case:
         compare()
     elif not args.platform and args.action in ("run", "resume") and args.case:
+        if args.case == "last-day":
+            parser.error("Choose a configured customer ID from customers.json")
         return compose(args.action, args.case)
     else:
         parser.error("Choose --platform PATH, run CASE, resume CASE, compare or down")
@@ -224,5 +418,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit("Interrupted. Runs may still be active. Check the dashboard and saved sessions before resuming.")
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(f"Retail setup failed. {error}")
