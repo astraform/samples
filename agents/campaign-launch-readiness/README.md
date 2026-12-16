@@ -1,6 +1,7 @@
 # Creative Agency agent for campaign launch readiness
 
-This agent advises Quinn on an external campaign blocker. Its LLM selects a
+This agent advises [campaign customers](../../starters/campaign-launch-readiness/customers.json)
+on an external launch blocker. Its LLM selects a
 business decision and writes advice through an OpenAI-compatible Chat Completions
 endpoint. Deterministic mode is available for offline protocol checks.
 

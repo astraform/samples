@@ -68,11 +68,12 @@ next due time or no-work boundary. It stores at most 32 recurring schedules and
 32 approvals, plus the existing bounded activity history; it never preallocates
 a day's event for every day in a long horizon.
 
-Configure three existing surfaces:
+Choose where to make each change.
 
 | Configuration | Location | Meaning |
 | --- | --- | --- |
-| Customer persona, purpose, goals and model | Catalog draft in [the sample configuration](../../starters/campaign-launch-readiness/sample-configuration.json) | The actual LLM customer's identity and intent; `execution.modelBindingKey` selects an operator-configured model |
+| Customer profiles | [customers.json](../../starters/campaign-launch-readiness/customers.json) | Give each customer a persona and personal goal. Optionally set their name and tone. |
+| Shared purpose, goal and model | Catalog draft in the [scheduled scenario](../../starters/campaign-launch-readiness/sample-configuration.json) or [current-state scenario](../../starters/campaign-launch-readiness/current-state-configuration.json) | The shared goal defines the review task. `execution.modelBindingKey` selects the configured model. |
 | Marketing work and initial business state | The launch's `domain.personaConfiguration` | Existing `domainConfig` and `scheduledWork`, including work identity, kind, daily UTC time and business action payload |
 | Provider, model and agency endpoints | Agent Runtime deployment properties | Partner-controlled endpoints and revisions; customers cannot select URLs or credentials |
 
@@ -126,12 +127,13 @@ legacy path; native customer tools/MCP and effectful `post_review_decision` are
 not advertised as supported by this slice. The default mode retains the old
 protocol behavior. Calendar recurrence is unavailable in the native sample.
 
-This is a pure checkpoint provider: there is no hidden marketing database read
-or write. It is suitable for the existing per-persona sample; shared campaign
-resources need a separately scoped authoritative provider implementation.
+Each customer has an independent campaign checkpoint. Two customers can
+compare advice about the same launch without changing each other’s approval
+state. If customers must work on a shared campaign, your provider needs to
+maintain that shared state.
 
-Use the [native launch-once instructions](../../starters/campaign-launch-readiness/INTEGRATION.md)
-to publish a real-model customer, observe a scheduled review and receive an
-actual Creative Agency response. The launcher uses the native SDK to create,
-publish and launch the customer; Astraform owns subsequent execution and stopping. The per-persona sample does
-not establish multi-customer or multi-year capacity.
+Follow the [starter guide](../../starters/campaign-launch-readiness/README.md)
+to run one or more customers, or see the [SDK integration guide](../../starters/campaign-launch-readiness/INTEGRATION.md)
+to launch a single customer directly. The launcher uses the native SDK to
+create, publish and launch each customer. Astraform runs the simulation and
+applies its stopping conditions.
