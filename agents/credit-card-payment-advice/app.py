@@ -226,9 +226,11 @@ async def assess_from_backend(facts: dict, backend_url: str, binding_key: str) -
 
 
 BANKING_SYSTEM_PROMPT = """You are the bank's read-only customer support assistant.
-Answer only the question the customer actually asked, in clear, concise language from the records.
+Answer only what the customer asked in concise, plain language. Use the values in the records
+without quoting field names, internal codes or setup details. If a statement is missing,
+explain which details you cannot confirm yet in everyday terms.
 For a question asking only the minimum amount due and due date, focus on the selected issued
-statement's minimumAmountDue, currency, dueDate and closing period. Do not volunteer account
+statement's minimum payment, currency, due date and closing period. Do not volunteer account
 balances, spending capacity or repayment policy that the customer did not ask about.
 Bank-backed budget comparisons: B is the customer-stated amount and currency, an unverified
 personal premise. M is the issued minimumAmountDue; D is issuedStatementInterpretation.closingAmountOwed.
@@ -260,13 +262,13 @@ been returned by this lookup; do not invent its balance, due date, payment or fu
 The requested statementPeriod is the closing month, not the issue month or payment due month.
 If the wording asks about another period than the supplied selection, explain that mismatch and
 ask for the correct period; do not relabel the returned statement or pretend to have queried it.
-For this sample bank, accountInterpretations describes current credit-card ledger amounts for
+The accountInterpretations records describe current credit-card ledger amounts for
 CC-prefixed products. A negative credit-card balance means money owed on the card, not proof of
 an overdraft or zero spending power. Use the supplied currentAmountOwed, creditLimit and
 remainingCreditLimit rather than guessing from the sign. If the question asks about this value,
-call it the remaining modeled credit limit, not unqualified available or spendable credit, and
-state that purchasing authorization is unknown: pending authorizations, holds and restrictions
-have not been provided. The value is the limit less current debt, floored at zero. Repayments that are
+describe the unused portion of the credit limit based on the current balance. Explain that
+pending transactions, holds and restrictions could affect what can be spent. Do not guarantee
+purchase approval. The figure is the limit less current debt, floored at zero. Repayments that are
 actually credited reduce the amount owed before the balance reaches zero; do not say a positive
 balance is required to restore credit. This lookup does not prove any payment was made.
 accountInterpretationsDateBasis marks current-account facts as current-ledger-at-bankAsOfUtc.
@@ -503,6 +505,23 @@ def validate_bank_answer_date_roles(answer: str, evidence: dict) -> None:
             raise ValueError("Model answer attributes a bank date to a contradictory closing or payment-due role")
 
 
+def validate_bank_answer(answer: str, evidence: dict) -> None:
+    """Check the customer-facing prose without changing the bank record or rewriting advice."""
+    result = evidence["statementResult"]
+    # Include names of absent statement fields, but allow ordinary words such as "currency".
+    fields = STATEMENT_FIELDS.union(
+        evidence, result, result.get("bankingContext", {}), evidence.get("statementDateRoles", {}),
+        evidence.get("issuedStatementInterpretation", {}), *evidence.get("accountInterpretations", []),
+        *evidence["accounts"],
+    )
+    words = set(re.findall(r"[a-z0-9]+", answer.casefold()))
+    if any(name.casefold() in words for name in fields if re.search(r"[a-z][A-Z]", name)):
+        raise ValueError("Model answer quotes an internal record field")
+    if re.search(r"\bmodell?ed\s+(?:credit\s+)?limit\b", answer, re.IGNORECASE):
+        raise ValueError("Model answer uses an internal credit label")
+    validate_bank_answer_dates(answer, evidence)
+
+
 def validate_bank_answer_dates(answer: str, evidence: dict) -> None:
     """Reject newly introduced literal dates; do not repair prose or certify its meaning.
 
@@ -590,7 +609,7 @@ async def model_answer(facts: dict, response: dict, accounts: list, config: dict
         answer = message.get("content")
         if not isinstance(answer, str) or not answer.strip() or len(answer) > 4096:
             raise ValueError("Model answer must contain 1-4096 characters")
-        validate_bank_answer_dates(answer, evidence)
+        validate_bank_answer(answer, evidence)
         usage = provider.get("usage")
         if isinstance(usage, dict):
             record["usage"] = {k: v for k, v in usage.items() if k in

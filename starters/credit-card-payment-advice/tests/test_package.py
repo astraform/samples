@@ -422,6 +422,16 @@ class BankingStarterInitializationTest(unittest.TestCase):
                 self.assertFalse((self.root / "private").exists())
                 self.assertEqual(self.original, self.runtime.read_text())
 
+    def test_partner_request_schema_does_not_teach_bank_response_codes(self):
+        self.initializer.initialize(self.platform, "ollama")
+        bindings = self.initializer.env(self.runtime)
+        schema = bindings["simulation.event.runtime.a2a.targets.banking-advice.input-schema-json"]
+        source = packager.ROOT / packager.FILES["bank-backend.input.schema.json"]
+        response = json.loads(source.with_name("output.schema.json").read_text())
+        self.assertIn("customerMessage", schema)
+        for decision in response["properties"]["decision"]["enum"]:
+            self.assertNotIn(decision, schema)
+
     def test_initialization_preserves_runtime_file_and_refuses_duplicate_configuration(self):
         inode = self.runtime.stat().st_ino
         self.initializer.initialize(self.platform, "gemini")
@@ -429,6 +439,8 @@ class BankingStarterInitializationTest(unittest.TestCase):
         self.assertEqual(self.original, backup.read_text())
         self.assertEqual(inode, self.runtime.stat().st_ino)  # Existing bind mounts keep the same file.
         self.assertTrue(self.runtime.read_text().startswith(self.original))
+        self.assertIn("simulation.event.runtime.a2a.targets.banking-advice.customer-reply-pointer=/message",
+                      self.runtime.read_text().splitlines())
         self.assertEqual(0o600, (self.root / "private/partner.env").stat().st_mode & 0o777)
         before = {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
         runtime = self.runtime.read_bytes()

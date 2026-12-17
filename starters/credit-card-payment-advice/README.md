@@ -99,6 +99,11 @@ or digits, with hyphens and underscores allowed after the first character.
 Reserve `all` for the batch. Keep names on one line. Limit name and persona
 together to 213 characters, the goal to 1,000 and tone to 255.
 
+Give customers only what they know at the start. They know their budget
+and that January’s statement is available. They decide whether to look up
+the figures, ask the bank or share their budget. Keep the amounts due,
+deadlines and expected answers out of their profiles and instructions.
+
 `scenario.json` supplies the shared statement, AUD 100 budget, read-only
 account lookup and completion rule. The issue is reviewed on 5 February
 2026. The bank and customer start at the same `logicalTimeEpochMs`.
@@ -123,6 +128,12 @@ or `--model gemini` to choose another profile for the partner. The initializer
 generates credentials, backs up `private/runtime.properties` from Platform,
 and adds the MCP and A2A connections. It refuses an initialized starter or conflicting
 connections and timeouts. Use a fresh installation when in doubt.
+
+On Platform builds with customer reply mapping, setup selects
+the bank’s `/message` field on `banking-advice`.
+Only that message is shown from the partner reply. The evidence export keeps
+the original response. Platform v0.5.2 passes the full response to the
+customer. Use a fresh setup and a new run to apply the mapping.
 
 Edit the starter's `private/partner.env` with unquoted, single-line values.
 Set `BANKING_LLM_BASE_URL` to a reachable OpenAI-compatible Chat Completions

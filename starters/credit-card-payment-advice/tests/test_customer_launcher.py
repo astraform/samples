@@ -319,6 +319,18 @@ class CustomerLauncherTest(unittest.TestCase):
                 self.assertEqual(original['launchRequestTemplate']['completionPolicy'], launch['completionPolicy'])
                 self.assertEqual(original['catalogDraftRequest']['draft']['goals'] + [person['goal']], draft['goals'])
                 self.assertIn(person['persona'], draft['role'])
+                # The customer's budget is known. The bank's figures and the answers
+                # calculated from those figures belong to the bank and the reviewer.
+                visible = json.dumps([draft, launch['instruction'], launch['facts'], launch['initialAgentState']])
+                statement = original['bankCustomerSeed']['statements'][0]
+                for private in ('payment_due', statement['billId'], statement['dueDate']):
+                    self.assertNotIn(private, visible)
+                budget = int(launch['facts']['personalPaymentBudget']['amount'])
+                minimum = int(statement['minimumAmountDue'])
+                debt = abs(int(statement['closingAmount']))
+                limit = int(original['bankCustomerSeed']['accounts'][0]['limit'])
+                for amount in (minimum, debt, limit, budget - minimum, debt - budget):
+                    self.assertNotRegex(visible.replace(',', ''), rf'\b{amount}\b')
                 self.assertEqual('READ_ONLY', draft['tools'][0]['effectClass'])
                 contexts.add(launch['toolContexts'][0]['contextRef'])
         self.assertEqual(len(roster) + 1, len(contexts))
