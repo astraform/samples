@@ -36,7 +36,7 @@ responds to the request and does not receive the customer list.
 
 To try your own policy, edit `CASE_POLICY` in [retailer.py](retailer.py).
 The AI sees the order, deadline, website outage and a short history of
-confirmed actions. It chooses an `action` and writes an `answer`.
+confirmed actions. It chooses an `action` and drafts an `answer`.
 
 | AI decision | What the shop does |
 | --- | --- |
@@ -52,8 +52,12 @@ saved reply without another model call.
 
 The `support.return-case.v1` reply includes `orderId`, `contactMethod`,
 `intent`, the AI's final `action`, the registration `toolResult`, `answer`,
-`registered`, `reference` and `ticket`. A ticket and a registration can
-coexist if the customer contacts the shop again. The
+`registered`, `reference` and `ticket`. For a final `REGISTER` action, the shop
+builds `answer` from the actual registration result. The reference in this
+reply is the confirmation. The shop sends no follow-up notification.
+For `ANSWER` or `ESCALATE`, including after a blocked attempt, the shop
+keeps the AI's explanation and adds any confirmed reference or ticket.
+A ticket and a registration can coexist if the customer contacts the shop again. The
 [outcome checker](../../starters/retail-returns/outcomes.py) compares
 the request and receipt with the earlier case history and configured
 tool condition. Inspect the actual exchange for misleading advice.

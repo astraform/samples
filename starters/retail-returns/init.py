@@ -215,7 +215,8 @@ def initialize(platform, return_tool="available"):
         prefix = f"{A2A}targets.{target}."
         shop = f"{name}-{target}"
         lines.extend([f"{prefix}base-url=http://{shop}:8099", f"{prefix}binding-revision={shop}",
-                      f"{prefix}allow-insecure-http=true", f"{prefix}token={secrets.token_hex(32)}"])
+                      f"{prefix}allow-insecure-http=true", f"{prefix}customer-reply-pointer=/answer",
+                      f"{prefix}token={secrets.token_hex(32)}"])
         if case == "last-day":
             lines.append(f"{prefix}input-schema-json={schema}")
         snapshot = order.copy()

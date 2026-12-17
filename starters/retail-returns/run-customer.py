@@ -33,7 +33,7 @@ def configure_customer(scenario, profile):
         raise ValueError("Use the original customer and goal")
     objective = scenario["objectives"][customer["goal"]]
     catalog = scenario["catalog"]
-    catalog["displayName"] = f"{profile.title()} — last-day return"
+    catalog["displayName"] = f"{profile.title()} — return request"
     catalog["description"] = objective["description"]
     draft = catalog["draft"]
     draft["role"] = customer["persona"]

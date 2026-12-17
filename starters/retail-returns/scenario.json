@@ -10,10 +10,9 @@
       ],
       "constraints": [
         "Use information you have actually received. Treat missing information as unknown.",
-        "Do not claim that you have returned an item or received a refund when you have only asked for advice.",
-        "Avoid repeating a question that has already been answered."
+        "Do not claim that you have returned an item or received a refund when you have only asked for advice."
       ],
-      "additionalInstructions": "You bought headphones but no longer need them. They are unopened. Ask the retailer for help, decide whether you need clarification, and finish when you have enough information to decide what to do.",
+      "additionalInstructions": "You bought headphones but no longer need them. They are unopened. Decide what to ask the retailer, whether to follow up and when to stop.",
       "execution": {
         "mode": "MODEL",
         "modelBindingKey": "local-customer"

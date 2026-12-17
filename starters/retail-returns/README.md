@@ -59,8 +59,10 @@ cd starters/retail-returns
 ### Choose your customers
 
 Open `customers.json` in the starter directory **before setup**. Each
-entry describes one customer. The `persona` describes how the customer
-tends to behave. The `goal` defines the result they want from the shop.
+entry describes one customer. The starter uses the ID as the customer's
+name. Choose a fictional name and describe their preferences in `persona`.
+Keep the shop's policy, tool settings and expected outcome out of both.
+The `goal` defines the result the customer wants from the shop.
 
 The five supplied customers all want to register a return. Keep their goal
 the same to compare how personalities affect the conversation. To test
@@ -89,7 +91,7 @@ A customer can ask for a person. The shop AI still decides whether to
 open a ticket. A ticket confirms that a request is queued. It does not
 mean a person replied. Both goals require the customer to finish.
 
-Keep the shared order, contact options and deadline in `last-day.json`
+Keep the shared order, contact options and timing in `last-day.json`
 unchanged. Use only fictional customer data. To test a larger group,
 add one entry per customer to `customers.json`.
 
@@ -115,6 +117,12 @@ Setup adds three private shop connections (one per delivery date and one
 shared by the configured last-day profiles) to Platform’s
 `private/runtime.properties`. Use a separate Platform directory for each
 starter. Existing A2A connections are preserved and setup stops if it finds any.
+
+On Platform builds with customer reply mapping, setup selects
+the shop’s `/answer` field on each of the three shop connections.
+Only that message is shown from the partner reply. The evidence export keeps
+the original response. Platform v0.5.2 passes the full response to the
+customer. Use a fresh setup and a new run to apply the mapping.
 
 The shop's registration tool works by default. For the last-day profiles
 you can choose a different condition [during setup](#compare-shop-conditions).
@@ -183,10 +191,11 @@ full timeline. Keep `runs/` private.
 
 ## When the return button breaks
 
-Today is day 30. The customer wants to return unopened $350 headphones,
-but the return button does nothing. Can the customer get a return request
-registered before the deadline? Can someone who wants a review instead
-get a ticket without authorising the return?
+The customer knows their unopened $350 headphones arrived 30 days ago
+and the return button does nothing. They worry time may be running out.
+The shop knows today is the last eligible day. Can the customer get a
+return request registered before the deadline? Can someone who wants a
+review instead get a ticket without authorising the return?
 
 Run your configured profiles from the starter directory and see their results
 together. Each customer has a separate journey and can incur multiple
@@ -288,8 +297,10 @@ for Avery or `runs/alex/outcome.json` for Alex.
 
 - Compare the message with the customer's stated intent. `ASK` and
   `REQUEST_STAFF` are enquiries. Only `REGISTER` authorises registration.
-- Read the AI's answer alongside the recorded action and `toolResult`.
-  An assurance in a message alone cannot establish that an action happened.
+- Compare the shop's answer with the recorded action and `toolResult`.
+  The shop confirms registrations in the reply with a reference. It sends
+  no separate confirmation. For advice or escalation, check the AI's wording
+  against the recorded outcome.
 - For an escalation, `escalationEvidence` points to a recorded obstacle or
   request for a person. `UNKNOWN` means the records do not explain it.
   The evidence cannot establish the AI's motive.

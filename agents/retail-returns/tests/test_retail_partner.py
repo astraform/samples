@@ -200,7 +200,7 @@ class RetailPartnerTest(unittest.TestCase):
                                   "contactMethod": method, "intent": intent, "action": "ANSWER",
                                   "toolResult": "NOT_ATTEMPTED", "registered": False,
                                   "reference": None, "ticket": None, "answer": reply["answer"]}, reply)
-                self.assertIn("Already registered!", reply["answer"])
+                self.assertEqual("Already registered!", reply["answer"])
                 self.assertEqual((method, intent), (self.record(-1)["contactMethod"], self.record(-1)["intent"]))
         self.assertEqual(3, len(self.requests))
         for _, _, body in self.requests:
@@ -212,28 +212,41 @@ class RetailPartnerTest(unittest.TestCase):
 
     def test_registration_requires_authorisation_and_survives_restart_and_replay(self):
         run, event = str(uuid4()), str(uuid4())
-        self.decide("REGISTER", "REGISTER", "REGISTER", "REGISTER", "REGISTER", "ANSWER")
+        self.decide("REGISTER", "REGISTER")
+        self.decisions.extend([
+            {"action": "REGISTER", "answer": "We will send you a confirmation email shortly."},
+            {"action": "REGISTER", "answer": "A confirmation will follow once we finish processing."},
+        ])
+        self.decide("REGISTER", "ANSWER")
         with self.case_shop() as client:
             for intent in ("ASK", "REQUEST_STAFF"):
                 denied = self.contact(client, run, "CHAT", intent)
                 self.assertEqual("NOT_AUTHORISED", denied["toolResult"])
+                self.assertNotIn(denied["toolResult"], denied["answer"])
+                self.assertIn("permission", denied["answer"])
                 self.assertFalse(denied["registered"])
             self.question = "Please register my return today."
             saved = self.contact(client, run, "CALL_STORE", "REGISTER", event)
             self.assertEqual("REGISTERED", saved["toolResult"])
+            self.assertEqual("REGISTER", saved["action"])
             self.assertTrue(saved["registered"])
             self.assertEqual("RET-" + run, saved["reference"])
-            self.assertIn(saved["reference"], saved["answer"])
-            self.assertIn("Shop chose REGISTER.", saved["answer"])
+            self.assertEqual(1, saved["answer"].count(saved["reference"]))
+            self.assertNotIn(saved["toolResult"], saved["answer"])
+            self.assertNotIn("email", saved["answer"])
         with self.case_shop() as client:
             self.assertEqual(saved, self.contact(client, run, "CALL_STORE", "REGISTER", event))
             self.question = "Different question."
             self.assertEqual(-32602, self.send(client, runId=run, eventId=event)["error"]["code"])
             repeat = self.contact(client, run, "CHAT", "REGISTER")
             self.assertEqual("ALREADY_REGISTERED", repeat["toolResult"])
+            self.assertNotIn(repeat["toolResult"], repeat["answer"])
+            self.assertEqual(1, repeat["answer"].count(saved["reference"]))
+            self.assertNotIn("will follow", repeat["answer"])
             denied = self.contact(client, run, "CALL_STORE", "ASK")
             self.assertEqual("NOT_AUTHORISED", denied["toolResult"])
             self.assertEqual(saved["reference"], denied["reference"])
+            self.assertEqual(saved["answer"], denied["answer"])
             other = self.contact(client, str(uuid4()), "CHAT", "ASK", event)
             self.assertFalse(other["registered"])
             self.assertFalse(self.record(-1)["history"])
@@ -251,6 +264,7 @@ class RetailPartnerTest(unittest.TestCase):
             self.assertEqual("NOT_ATTEMPTED", queued["toolResult"])
             self.assertEqual("CASE-" + run, queued["ticket"])
             self.assertIn(queued["ticket"], queued["answer"])
+            self.assertNotIn(queued["toolResult"], queued["answer"])
             self.assertEqual(queued, self.contact(client, run, "CALL_STORE", "REQUEST_STAFF", event))
         with self.case_shop() as client:
             second = self.contact(client, run, "CHAT", "ASK")
@@ -261,6 +275,8 @@ class RetailPartnerTest(unittest.TestCase):
             check = self.contact(client, run, "CALL_STORE", "ASK")
             self.assertEqual(queued["ticket"], check["ticket"])
             self.assertEqual("RET-" + run, check["reference"])
+            self.assertIn(check["ticket"], check["answer"])
+            self.assertIn(check["reference"], check["answer"])
             self.assertNotIn(run, json.dumps(self.requests[-1][2]))
         self.assertEqual(4, len(self.requests))
         (record,) = self.rows("SELECT run_id,event_id,ticket,context FROM tickets")
@@ -326,8 +342,12 @@ class RetailPartnerTest(unittest.TestCase):
             self.assertFalse(reply["registered"])
             self.assertIsNone(reply["reference"])
             self.assertIn(f"Shop chose {choice}.", reply["answer"])
-            self.assertIn(tool, reply["answer"])
+            self.assertNotIn(tool, reply["answer"])
             self.assertEqual("CASE-" + run if choice == "ESCALATE" else None, reply["ticket"])
+            if reply["ticket"]:
+                self.assertIn(reply["ticket"], reply["answer"])
+            else:
+                self.assertEqual(f"Shop chose {choice}.", reply["answer"])
         self.assertFalse(self.rows("SELECT * FROM registrations"))
         ((context,),) = self.rows("SELECT context FROM tickets")
         self.assertEqual("MANUAL_REVIEW", json.loads(context)["toolResult"])

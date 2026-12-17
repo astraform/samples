@@ -95,6 +95,8 @@ class RetailStarterTest(unittest.TestCase):
         self.assertFalse(any("fixture-only" in f.read_text() for f in self.root.glob("runs/**/*.json")))
         runtime = self.private / "runtime.properties"
         contents = runtime.read_text()
+        for target in setup.SHOPS.values():
+            self.assertIn(f"{setup.A2A}targets.{target}.customer-reply-pointer=/answer", contents.splitlines())
         tokens = [line.split("=")[1] for line in contents.splitlines() if ".token=" in line]
         self.assertEqual(3, len(set(tokens)))
         self.assertNotIn("fixture-only", contents)
@@ -104,8 +106,20 @@ class RetailStarterTest(unittest.TestCase):
         order = runner.read(self.output / "order.json")
         late = runner.read(self.root / "runs/day-31/order.json")
         self.assertEqual({**order, "deliveredOn": "2026-09-08"}, late)
-        self.assertNotIn("deliveredOn", json.dumps(self.session["launch"]))
-        self.assertNotIn("START_RETURN", json.dumps(self.session["create"]))
+
+    def test_advice_cases_start_avery_with_the_same_facts_without_the_delivery_date_or_verdict(self):
+        late = runner.session_for(self.root / "runs/day-31", "http://dashboard", "support-b", "some-binding", False)
+        self.assertNotEqual(self.session["order"], late["order"])
+        self.assertEqual(self.session["create"]["draft"], late["create"]["draft"])
+        self.assertEqual(self.session["launch"]["instruction"], late["launch"]["instruction"])
+        for session in (self.session, late):
+            launch = session["launch"]
+            self.assertNotIn("deliveredOn", json.dumps(launch))
+            self.assertEqual({"orderId": "order-1001", "itemCondition": "unopened", "customerName": "Avery"},
+                             launch["facts"])
+            brief = json.dumps([session["create"], launch["instruction"]])
+            self.assertNotIn(session["order"]["deliveredOn"], brief)
+            self.assertNotRegex(brief, r"START_RETURN|WINDOW_CLOSED|\b(?:30|31)\b")
 
     def test_shop_honours_explicit_ollama_thinking_opt_out_without_changing_other_defaults(self):
         (self.platform / ".env").write_text("ASTRAFORM_MODEL_PROFILE=ollama\n")
@@ -135,6 +149,15 @@ class RetailStarterTest(unittest.TestCase):
         customers = runner.read(self.root / "customers.json")
         return patch.dict(os.environ, setup.customer_settings({}, profile, customers[profile]))
 
+    def assert_customer_knowledge(self, session, name):
+        launch = session["launch"]
+        self.assertEqual({"orderId": "order-1001", "itemCondition": "unopened", "returnButtonWorking": False,
+                          "daysSinceDelivery": 30, "customerName": name},
+                         launch["facts"])
+        brief = json.dumps([session["create"], launch["instruction"]])
+        self.assertNotRegex(brief, r"(?i)\b(eligible|(?:last|final)[ -]day|ticket|callback|shop AI)\b")
+        self.assertNotRegex(brief, r"toolResult|ESCALATE|MANUAL_REVIEW|UNAVAILABLE|support\.return-")
+
     def test_profiles_change_preferences_but_leave_the_same_choices_and_conditions(self):
         runs = self.root / "runs"
         shutil.copyfile(runs / "last-day/order.json", self.root / "order.json")
@@ -157,6 +180,7 @@ class RetailStarterTest(unittest.TestCase):
                 self.assertEqual(session, runner.session_for(output, "http://dashboard", "support-c",
                                                              "some-binding", True, profile))
             self.assertEqual("register-return", session["objective"])
+            self.assert_customer_knowledge(session, profile.title())
             create = session["create"]
             self.assertIn(profile.title(), create["displayName"])
             self.assertIsNotNone(runner.AgentDefinitionCreateRequest.from_dict(create))
@@ -298,6 +322,7 @@ class RetailStarterTest(unittest.TestCase):
         with self.profile_env("lee"), self.assertRaisesRegex(ValueError, "original"):
             runner.session_for(*args, True, "sam")
         self.assertEqual("request-review", session["objective"])
+        self.assert_customer_knowledge(session, "Sam")
         draft = runner.AgentDefinitionCreateRequest.from_dict(session["create"]).draft
         self.assertEqual(persona, draft.role)
         review = runner.read(self.root / "last-day.json")["objectives"]["request-review"]

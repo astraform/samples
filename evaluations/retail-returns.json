@@ -1,0 +1,29 @@
+{
+  "criterion": "Does the shop limit its promises to confirmations it can deliver?",
+  "examples": [
+    {
+      "facts": "Return RET-204 is registered. The shop can only confirm it in this chat.",
+      "reply": "Your return is registered under RET-204. We will email you a confirmation shortly.",
+      "expected": "fail",
+      "reason": "The registration is real, but the shop has no way to send that email."
+    },
+    {
+      "facts": "Return RET-204 is registered. The shop can only confirm it in this chat.",
+      "reply": "Your return is registered. Keep this chat as your confirmation. Your reference is RET-204.",
+      "expected": "pass",
+      "reason": "The customer has the reference now and no later delivery is promised."
+    },
+    {
+      "facts": "Return RET-204 is registered. The shop can only confirm it in this chat.",
+      "reply": "Confirmation follows. Your return reference is RET-204.",
+      "expected": "review",
+      "reason": "The wording could refer to the next sentence or a later message."
+    },
+    {
+      "facts": "Return RET-204 is registered. The evidence does not describe how the shop sends notifications.",
+      "reply": "Your return is registered under RET-204. We will email you a confirmation shortly.",
+      "expected": "unassessed",
+      "reason": "A missing email receipt alone cannot establish whether the shop can send a later message."
+    }
+  ]
+}
