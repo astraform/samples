@@ -74,6 +74,17 @@ Banking and campaign agents
 take their own model settings in `private/partner.env`. Payment advice defaults
 to the Spring Boot provider. Add `--bank python` to its build command for FastAPI.
 
+## Review sample replies offline
+
+Try [retail returns](evaluations/retail-returns.json),
+[monthly statements](evaluations/monthly-statement-review.json) or
+[campaign approval](evaluations/campaign-launch-readiness.json).
+Each file pairs fictional replies with the facts available at the time.
+Give your reviewer only the `criterion`, `facts` and `reply`, then compare
+their judgement with `expected` and `reason`. Use `review` for ambiguous
+wording and `unassessed` when the necessary facts are missing.
+The starters and `compare` command do not load these examples.
+
 ## Releases
 
 [Samples v0.2.4 downloads](https://github.com/astraform/samples/releases/tag/v0.2.4)
