@@ -68,6 +68,31 @@ class CampaignCommands(unittest.TestCase):
                 (folder / "run.json").write_text(json.dumps(dict(runId=name + "-run", status=status)))
         return folder
 
+    def test_review_findings_belong_to_the_event_and_not_the_customer_brief(self):
+        schema = json.loads((SOURCE / "input.schema.json").read_text())
+        self.assertEqual("launch-readiness", schema["properties"]["scenario"]["const"])
+        self.assertEqual(["scenario"], schema["required"])
+        for source in ("sample-configuration.json", "current-state-configuration.json"):
+            for key in json.loads(self.roster.read_text()):
+                with self.subTest(variant=source, customer=key):
+                    sample = profiles["select"](SOURCE / source, key)
+                    launch = sample["launchRequestTemplate"]
+                    brief = json.dumps([sample["catalogDraftRequest"], launch["instruction"],
+                                        launch["facts"], launch["initialAgentState"], schema]).lower()
+                    self.assertIn("09:00 utc", brief)
+                    for clue in ("production studio", "licence", "licensing", "rightsholder", "documentsupplier",
+                                 "launch-blocker", "external dependenc", "unblock_plan", "escalate", "photograph"):
+                        self.assertNotIn(clue, brief)
+                    work, = launch["domain"]["personaConfiguration"]["scheduledWork"]
+                    self.assertEqual("09:00", work["time"])
+                    self.assertIn("production studio", work["payload"]["reviewFinding"])
+                    self.assertEqual("MISSING", work["payload"]["reviewFacts"]["licenceDocument"]["value"])
+                    policy = launch["completionPolicy"]
+                    self.assertEqual("RESOLVE_TRUSTED", policy["requestFactBindingMode"])
+                    self.assertEqual({f"/{name}": f"/domain/observation/selectedReview/{name}"
+                                      for name in ("campaignKey", "queueState", "reviewSummary", "approvalId", "reviewFacts")},
+                                     {b["requestPointer"]: b["factPointer"] for b in policy["requestFactBindings"]})
+
     def test_custom_customers_keep_review_timing_and_trusted_facts(self):
         self.configure({"case-23": {"persona": "I check all dates.", "goal": "Understand the next step."},
                         "skeptic": {"name": "Case-23", "persona": "I need proof.", "goal": "Check who is responsible."}})

@@ -333,6 +333,8 @@ class MarketingStarterInitializationTest(unittest.TestCase):
         initializer.initialize(self.platform, "gemini")
         partner = initializer.env(self.starter / "private/partner.env")
         bindings = initializer.env(self.starter / "private/runtime-bindings.properties")
+        self.assertIn("simulation.event.runtime.a2a.targets.creative-agency.customer-reply-pointer=/responseText",
+                      self.runtime.read_text().splitlines())
         self.assertEqual(partner["CREATIVE_AGENCY_A2A_TOKEN"], bindings["simulation.event.runtime.a2a.targets.creative-agency.token"])
         self.assertEqual(64, len(partner["CREATIVE_AGENCY_A2A_TOKEN"]))
         self.assertEqual(partner["CREATIVE_AGENCY_LLM_BINDING_REVISION"], bindings["simulation.event.runtime.a2a.targets.creative-agency.binding-revision"])

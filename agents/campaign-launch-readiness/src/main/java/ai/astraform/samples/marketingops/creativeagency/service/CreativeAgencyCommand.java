@@ -51,12 +51,12 @@ public record CreativeAgencyCommand(
             JsonNode campaignKey = facts.path("campaignKey");
             JsonNode queueState = facts.path("queueState");
             if (!facts.isObject() || !facts.path("scenario").isString()
-                    || !"launch-blocker".equals(facts.path("scenario").stringValue())
+                    || !Set.of("launch-readiness", "launch-blocker").contains(facts.path("scenario").stringValue())
                     || !campaignKey.isString() || campaignKey.stringValue().isBlank()
                     || !queueState.isString() || !QUEUE_STATES.contains(queueState.stringValue())
                     || !request.path("instruction").isString()) {
                 throw new IllegalArgumentException(
-                        "Native marketing request requires an instruction, scenario launch-blocker, campaignKey and a valid queueState");
+                        "Native marketing request requires an instruction, a supported campaign scenario, campaignKey and a valid queueState");
             }
             String instruction = checkedInput(request.path("instruction").stringValue());
             if (JSON.writeValueAsString(facts).length() > MAX_FACTS_CHARACTERS) {
@@ -64,6 +64,8 @@ public record CreativeAgencyCommand(
             }
             @SuppressWarnings("unchecked")
             Map<String, Object> values = JSON.convertValue(facts, Map.class);
+            // The selector routes the enquiry. Only business observations go to the agency as facts.
+            values.remove("scenario");
             return new Input(CreativeAgencyScenarioKey.LAUNCH_BLOCKER, instruction, values);
         }
         Object requested = metadata.get("scenario");

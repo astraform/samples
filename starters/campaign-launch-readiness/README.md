@@ -50,7 +50,7 @@ your unpacked starter for its exact requirements.
 The authored templates require a platform implementing both
 `completionPolicy.requireCustomerFinish` and
 `completionPolicy.requestFactBindingMode: "RESOLVE_TRUSTED"`. The Python SDK
-preserves both fields. The domain image must implement `marketing-ops.native-events.v4`.
+preserves both fields. The domain image must implement `marketing-ops.native-events.v5`.
 The supplied public archives already pin matching domain/tools images; running
 an unmodified archive requires no image build, host SDK installation or private
 source checkout. If you customize service source, dependencies or schemas,
@@ -121,14 +121,16 @@ build from source to use the customer commands below.
 
 In the generated starter directory, open `customers.json` before running
 `init.py`. Start with Quinn, try another customer or replace the list with
-fictional people of your own.
+fictional people of your own. Describe what each person knows before the
+review and what they hope to learn. Keep the supplier, missing document and
+expected recommendation out of the customer profiles.
 
 | ID | Customer | Priority |
 | --- | --- | --- |
 | `quinn` | Quinn | Establish who could coordinate the next step. |
 | `alex` | Alex | Give the team a realistic timeline under pressure. |
 | `devon` | Devon | Check which claims have supporting evidence. |
-| `blair` | Blair | Understand the proposed handoff in plain language. |
+| `blair` | Blair | Explain the review and any next steps in plain language. |
 | `taylor` | Taylor | Find out what the agency can actually do. |
 
 For example, replace the entire file with two customers who want different
@@ -178,6 +180,12 @@ configured Platform directory and run the initializer.
 platform=/path/to/astraform-platform-v0.5.2
 python3 init.py --platform "$platform"
 ```
+
+On Platform builds with customer reply mapping, setup selects
+the agency’s `/responseText` field on `creative-agency`.
+Only that message is shown from the partner reply. The evidence export keeps
+the original response. Platform v0.5.2 passes the full response to the
+customer. Use a fresh setup and a new run to apply the mapping.
 
 By default the starter selects its own template matching `ASTRAFORM_MODEL_PROFILE`
 in the platform's `.env`. It does not copy customer credentials or custom model
@@ -360,26 +368,24 @@ studio supplied its missing licence. Inspect
 the domain observations, actual advice, customer decisions and stop reason separately.
 A model mistake remains in evidence; there is no scripted customer or fallback.
 
-Use a domain image implementing `marketing-ops.native-events.v4` with the
-updated templates and input schema. The provider publishes one `selectedReview`
-with its approval identity, campaign, queue state, summary and explicit
-`reviewFacts`. The facts separate completed review from blocked launch approval,
-known document supplier from unknown coordination owner, and unknown rights,
-licensing authority and delivery date. `KNOWN` carries a value; `UNKNOWN` and
-`UNREPORTED` do not establish absence. Facts become visible only when the review
-executes; historical missing facts remain unreported. Trusted agency bindings
-use the same selected record. When changing the provider or schema from source,
-rebuild the domain image and update its matching Runtime binding revision with
-the schema before a fresh run. Unmodified public archives already include the
-matching schema and image bindings.
+Before the review, customers see the pending task and two unreported statuses.
+When the review runs, the provider publishes the finding in `selectedReview`.
+The review is complete while launch approval remains blocked. The supplier is
+known, but the coordinator, rights holder, licensing authority and delivery date
+are unknown. Only `KNOWN` carries a value. Neither `UNKNOWN` nor `UNREPORTED`
+establishes absence.
 
-If you see `MODEL_RESPONSE_INVALID_SCHEMA` when a customer tries to contact
-the agency, check the request against `input.schema.json`. The facts must
-include `scenario` set to `launch-blocker` and all five fields from the same
-observed `selectedReview` record — `campaignKey`, `queueState`, `reviewSummary`,
-`approvalId` and `reviewFacts`. Preserve the reported values, including
-unknowns. Never invent missing fields or use future findings to fill them in.
-Check that the configured customer model can produce this structured request.
+For a new installation from source, pair the `marketing-ops.native-events.v5`
+provider with an agency that accepts `launch-readiness`. Rebuild both images
+after changing their source and use fresh Runtime bindings with the matching
+`input.schema.json`. Keep each existing archive with its pinned images.
+
+If a customer request fails with `MODEL_RESPONSE_INVALID_SCHEMA`, check that
+`partnerRequest.facts` can contain just `{"scenario":"launch-readiness"}`.
+Keep the five trusted bindings in `scenario.json`. When the customer contacts
+the agency, Astraform attaches `campaignKey`, `queueState`, `reviewSummary`,
+`approvalId` and `reviewFacts` from the same observed review. Customers choose
+the message and never need to guess or copy these fields.
 
 Both templates request high reasoning effort. For Ollama, choose a model that
 supports thinking. Allow enough context on the server for the customer request,

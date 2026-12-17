@@ -73,7 +73,7 @@ public class CreativeAgencyScenarioService {
                         input.facts(),
                         existing != null && existing.turnCount() > 0,
                         existing == null ? List.of() : existing.recentExchanges()));
-        String response = renderResponse(generated.scenario(), generated.disposition(), generated);
+        String response = renderResponse(generated, input.facts().isEmpty());
         CreativeAgencyConversationStore.Snapshot snapshot = conversationStore.record(
                 contextId, generated.scenario(), input.instruction(), response);
 
@@ -87,14 +87,15 @@ public class CreativeAgencyScenarioService {
     }
 
     private String renderResponse(
-            CreativeAgencyScenarioKey scenario,
-            String disposition,
-            CreativeAgencyResponseGenerator.GenerationResult generated) {
-        StringBuilder response = new StringBuilder()
-                .append("Creative Agency Response\n")
-                .append("Scenario: ").append(scenario.value()).append('\n')
-                .append("Decision: ").append(disposition).append('\n')
-                .append("Agency recommendation (advice only):\n")
+            CreativeAgencyResponseGenerator.GenerationResult generated, boolean legacyText) {
+        StringBuilder response = new StringBuilder();
+        // Only the legacy text interface needs headers. Native responses carry these fields separately.
+        if (legacyText) {
+            response.append("Creative Agency Response\n")
+                    .append("Scenario: ").append(generated.scenario().value()).append('\n')
+                    .append("Decision: ").append(generated.disposition()).append('\n');
+        }
+        response.append("Agency recommendation (advice only):\n")
                 .append(generated.summary().trim()).append('\n')
                 .append("Suggested next steps (not executed):\n");
         for (int index = 0; index < generated.actions().size(); index++) {

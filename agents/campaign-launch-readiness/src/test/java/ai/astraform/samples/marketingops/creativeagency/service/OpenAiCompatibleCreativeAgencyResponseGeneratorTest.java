@@ -142,18 +142,23 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         String envelope = """
                 {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1", "transportPadding":"%s",
                  "request":{"instruction":"Should we approach the approver now or wait for review findings?",
-                   "facts":{"scenario":"launch-blocker","campaignKey":"brand-refresh-social",
+                   "facts":{"scenario":"launch-readiness","campaignKey":"brand-refresh-social",
                      "queueState":"review_pending","optionalFinding":null,"detail":"%s"}}}
                 """.formatted("x".repeat(3_000), "c".repeat(2_500) + " final-context-fact");
         var reply = service.buildReply(new CreativeAgencyCommand("native", envelope, Map.of()));
         JsonNode context = objectMapper.readTree(
                 receivedRequest.get().path("messages").get(1).path("content").stringValue());
         assertThat(context.path("latestUserInput").stringValue()).contains("approver now");
+        assertThat(context.path("requestedScenario").stringValue()).isEqualTo("launch-blocker");
+        assertThat(context.path("observedFacts").has("scenario")).isFalse();
         assertThat(context.path("observedFacts").path("detail").stringValue()).endsWith("final-context-fact");
         assertThat(context.path("observedFacts").path("optionalFinding").isNull()).isTrue();
         assertThat(context.has("authoritativeDecision")).isFalse();
         assertThat(reply.disposition()).isEqualTo("AWAIT_REVIEW");
-        assertThat(store.get("native").recentExchanges().getFirst().agencyReply()).contains("AWAIT_REVIEW");
+        assertThat(receivedRequest.get().path("messages").get(0).path("content").stringValue())
+                .doesNotContain("production studio", "licensing authority", "usage licence");
+        assertThat(store.get("native").recentExchanges().getFirst().agencyReply())
+                .isEqualTo(reply.responseText()).contains("still pending").doesNotContain("AWAIT_REVIEW", "launch-blocker");
 
         int requestsBeforeRejection = requestCount.get();
         assertThatThrownBy(() -> service.buildReply(new CreativeAgencyCommand("oversized",
@@ -192,6 +197,54 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         assertThat(result.disposition()).isEqualTo("AWAIT_REVIEW");
         assertThat(result.summary()).isEqualTo(
                 "Responsibility for the document is known; permission and approval remain unknown.");
+    }
+
+    @Test
+    void rejectsDirectLegalVerdictsAcrossAllAgencyFieldsWithoutRetryOrHistoryChanges() throws Exception {
+        var store = new CreativeAgencyConversationStore();
+        var service = new CreativeAgencyScenarioService(store, generator(2));
+        var command = new CreativeAgencyCommand("launch", """
+                {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1",
+                 "request":{"instruction":"Does the missing document prevent launch?",
+                   "facts":{"scenario":"launch-readiness","campaignKey":"spring",
+                     "queueState":"blocked","reviewSummary":"Approval requires the supplier's document."}}}
+                """, Map.of());
+        String summary = "Approval is blocked pending the supplier's document.";
+        List<String> steps = List.of("Ask the supplier to provide it.");
+        responses.add(new StubResponse(200, completedDecision("model", "launch-blocker", "ESCALATE",
+                "The campaign cannot   launch\nlegally without the required licence document.", steps, List.of())));
+        responses.add(new StubResponse(200, completedDecision("model", "launch-blocker", "ESCALATE",
+                summary, List.of("Tell the team we can legally launch anyway."), List.of())));
+        responses.add(new StubResponse(200, completedDecision("model", "launch-blocker", "ESCALATE",
+                summary, steps, List.of("Since launching is illegal, who can delay release?"))));
+        responses.add(new StubResponse(200, completedDecision("model", "launch-blocker", "ESCALATE",
+                "Ask whether the document arrived. We may legally proceed.", steps, List.of())));
+
+        for (int turn = 0; turn < 4; turn++) assertInvalidResponse(() -> service.buildReply(command));
+        assertThat(requestCount).hasValue(4);
+        assertThat(store.get("launch")).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Approval is blocked pending the licence. This does not mean the launch is illegal.",
+            "The review does not establish that launching would be illegal. Approval is still on hold."
+    })
+    void preservesOperationalAdviceAndRequestsForLegalReviewWithoutDecidingLegality(String summary) throws Exception {
+        List<String> steps = List.of("Escalate to the supplier for the missing document.",
+                "Ask for a legal review.",
+                "If the scope remains unclear, ask legal counsel whether the campaign can proceed legally.");
+        responses.add(new StubResponse(200, completedDecision("model", "launch-blocker", "ESCALATE",
+                summary, steps, List.of())));
+        var result = generator(1).generate(new CreativeAgencyResponseGenerator.GenerationRequest(
+                CreativeAgencyScenarioKey.LAUNCH_BLOCKER, null, "Is it illegal to launch?",
+                Map.of("queueState", "blocked", "reviewSummary", "Supplier licence missing."), false, List.of()));
+
+        assertThat(result.disposition()).isEqualTo("ESCALATE");
+        assertThat(result.summary()).isEqualTo(summary);
+        assertThat(result.actions()).isEqualTo(steps);
+        assertThat(receivedRequest.get().at("/messages/0/content").stringValue())
+                .contains("operational approval", "legal review");
     }
 
     @Test

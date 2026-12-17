@@ -8,7 +8,7 @@ import java.util.Map;
 
 public final class DeterministicCreativeAgencyResponseGenerator implements CreativeAgencyResponseGenerator {
 
-    public static final String BINDING_REVISION = "astraform.marketing-creative-deterministic.v3";
+    public static final String BINDING_REVISION = "astraform.marketing-creative-deterministic.v4";
 
     @Override
     public GenerationResult generate(GenerationRequest request) {
@@ -66,8 +66,8 @@ public final class DeterministicCreativeAgencyResponseGenerator implements Creat
         if ("AWAIT_REVIEW".equals(disposition)) {
             return new GenerationResult(
                     CreativeAgencyScenarioKey.LAUNCH_BLOCKER, disposition,
-                    "The campaign review is still pending; an external launch blocker has not been established.",
-                    List.of("Share the campaign review findings when available so we can assess any external dependency."),
+                    "The campaign review is still pending.",
+                    List.of("Share the campaign review findings when available so we can advise on next steps."),
                     List.of("the campaign readiness review findings"),
                     "deterministic", "creative-agency-rules", BINDING_REVISION, "deterministic", Map.of());
         }
@@ -83,13 +83,13 @@ public final class DeterministicCreativeAgencyResponseGenerator implements Creat
         return new GenerationResult(
                 CreativeAgencyScenarioKey.LAUNCH_BLOCKER, disposition,
                 escalate
-                        ? "This blocker touches an external dependency, so we are escalating instead of pretending we can brute-force it."
+                        ? "I recommend escalating this blocker before proceeding with the launch."
                         : "This looks operationally recoverable with a tighter execution plan.",
                 escalate
                         ? List.of(
-                                "Escalate to the owning vendor or legal approver now.",
-                                "Lock the launch clock and communicate the dependency risk.",
-                                "Re-plan asset delivery for end-of-day confirmation instead of wishful same-hour promises.")
+                                "Check the review findings and confirm who can approve the launch.",
+                                "Ask the responsible team for the outstanding evidence and a delivery estimate.",
+                                "Share the response with the approver before revising the launch date.")
                         : List.of(
                                 "Narrow the launch scope to the critical asset set.",
                                 "Replace missing dependencies with approved fallback creative.",

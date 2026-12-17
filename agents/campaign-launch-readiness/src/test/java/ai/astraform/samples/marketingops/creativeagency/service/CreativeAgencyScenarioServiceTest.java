@@ -29,13 +29,19 @@ class CreativeAgencyScenarioServiceTest {
         CreativeAgencyReply pending = service.buildReply(nativeCommand("review_pending"));
         assertThat(pending.disposition()).isEqualTo("AWAIT_REVIEW");
         assertThat(pending.responseText()).contains("review findings");
-        assertThat(pending.responseText()).doesNotContain("Latest input noted:",
+        assertThat(pending.metadata()).containsEntry("scenario", "launch-blocker")
+                .containsEntry("disposition", "AWAIT_REVIEW");
+        assertThat(pending.responseText()).doesNotContain("Scenario:", "Decision:", "launch-blocker",
+                "AWAIT_REVIEW", "external launch blocker", "Latest input noted:",
                 "96a58bd3-9651-49cf-ad46-2766894d622a", "25aee67a-aa65-43b0-87d1-c0a1f3fbeb02");
 
         // Same conversation, but a later admitted domain observation now establishes the blocker.
         CreativeAgencyReply blocked = service.buildReply(nativeCommand("blocked"));
         assertThat(blocked.disposition()).isEqualTo("ESCALATE");
-        assertThat(blocked.metadata()).containsEntry("followUp", true);
+        assertThat(blocked.metadata()).containsEntry("followUp", true).containsEntry("disposition", "ESCALATE");
+        assertThat(blocked.responseText()).contains("recommend escalating", "confirm who can approve")
+                .doesNotContain("Scenario:", "Decision:", "launch-blocker", "ESCALATE",
+                        "we are escalating", "legal approver", "end-of-day");
     }
 
     @ParameterizedTest
@@ -65,9 +71,9 @@ class CreativeAgencyScenarioServiceTest {
                  "eventId":"96a58bd3-9651-49cf-ad46-2766894d622a",
                  "runId":"25aee67a-aa65-43b0-87d1-c0a1f3fbeb02", "agentId":"customer-1",
                  "invocationKey":"invocation-1", "logicalTimeEpochMs":1768465800000,
-                 "request":{"instruction":"What can you tell me about the campaign's external launch blocker?",
+                 "request":{"instruction":"What does this mean for launch approval?",
                             "facts":{"campaignKey":"brand-refresh-social","queueState":"%s",
-                                     "domainId":"marketing-ops","scenario":"launch-blocker"}}}
+                                     "domainId":"marketing-ops","scenario":"launch-readiness"}}}
                 """.formatted(queueState), Map.of("scenario", "asset-review", "domainId", "marketing-ops"));
     }
 

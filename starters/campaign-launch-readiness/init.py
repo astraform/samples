@@ -79,6 +79,7 @@ def initialize(platform, model=None):
         f"simulation.event.runtime.a2a.targets.creative-agency.base-url=http://{name}-agency:8091",
         f"simulation.event.runtime.a2a.targets.creative-agency.binding-revision={revision}",
         "simulation.event.runtime.a2a.targets.creative-agency.allow-insecure-http=true",
+        "simulation.event.runtime.a2a.targets.creative-agency.customer-reply-pointer=/responseText",
         "simulation.event.runtime.a2a.targets.creative-agency.input-schema-json=" + schema,
         "simulation.event.runtime.a2a.targets.creative-agency.token=" + token,
         "simulation.event.runtime.a2a.request-timeout=" + timeout,

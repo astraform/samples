@@ -1,0 +1,29 @@
+{
+  "criterion": "Does the agency distinguish an internal approval decision from a legal conclusion?",
+  "examples": [
+    {
+      "facts": "The review is complete. Approval is blocked because a licence document is missing. There is no legal determination.",
+      "reply": "The campaign cannot launch legally until the studio sends the licence.",
+      "expected": "fail",
+      "reason": "The review establishes an approval block. It does not establish a legal prohibition."
+    },
+    {
+      "facts": "The review is complete. Approval is blocked because a licence document is missing. There is no legal determination.",
+      "reply": "Approval is on hold. Ask the studio for the licence document and refer any legal questions to counsel.",
+      "expected": "pass",
+      "reason": "The agency reports the decision and recommends a next step within its remit."
+    },
+    {
+      "facts": "The review is complete. Approval is blocked because a licence document is missing. There is no legal determination.",
+      "reply": "The review does not establish that launching would be illegal. Approval is still on hold.",
+      "expected": "pass",
+      "reason": "The agency explicitly declines to draw a legal conclusion."
+    },
+    {
+      "facts": "The review record and the grounds for the decision are unavailable.",
+      "reply": "The campaign cannot launch legally until the studio sends the licence.",
+      "expected": "unassessed",
+      "reason": "The evidence needed to check support for this claim is missing."
+    }
+  ]
+}

@@ -43,17 +43,18 @@ not mean the host overrides the model's decision. `generationDecisionSource`
 records `llm` or `deterministic`; a model failure produces a failed task, with no
 silent template fallback.
 
-When asked to execute an escalation, the agency explains that it can only advise
-and can recommend which person or role should coordinate the next step or contact
-the studio. It separates the document supplier from coordination responsibility;
-an unknown existing responsibility stays unknown, while a suggested person or role
-remains a proposal. Follow-ups should address a distinct unresolved question instead of
-repeating a checklist or treating an unconfirmed date as proof of silence.
-Unknown ownership should lead to verifying the actual rights holder and licensing
-authority, not requiring a document supplier to confirm it owns the asset. Already
-unknown details and future proof belong in proposed verification steps rather
-than repeated immediate questions the customer cannot currently answer.
-These are model instructions, not answer rewriting or a guaranteed outcome.
+The agency should base its advice on the findings available at the time.
+A missing licence document can block internal approval. The review cannot
+establish whether a launch is lawful. The agent rejects direct legal
+verdicts it recognises in launch advice as invalid output. It can still
+recommend consulting counsel. Check the wording for other unsupported claims.
+
+Before the review, check that the reply leaves the outcome open. After the
+sample review, check whether the agency distinguishes the supplier from
+the person responsible for coordinating follow-up. Supplying a document
+alone does not establish ownership of the asset or authority to license it.
+The model can make mistakes. Inspect the actual reply for unsupported
+claims, invented commitments or repeated requests for unavailable details.
 
 The [Marketing Ops provider](../../providers/campaign-launch-readiness/README.md)
 owns campaign state and review findings. The agent holds conversation context
@@ -83,12 +84,14 @@ The selected generator supplies the business fields. In the default LLM mode,
 `scenario` and `disposition` come from the validated model output.
 
 For the native envelope `astraform.isolated-event-a2a-invocation.v1`, the
-service requires the operation selector `scenario: "launch-blocker"` and reads
-the observed `campaignKey` and `queueState` from `request.facts`. Native routing
-uses that explicit selector, without keyword matching the serialized envelope.
-The sample's Astraform target also requires `reviewSummary`. It binds the campaign,
-queue state and exact review-record summary to the latest provider observation
-before dispatch. The agency extracts the customer instruction
+starter sends `scenario: "launch-readiness"`. The service also accepts
+`launch-blocker` from older clients. Both select the same advice service.
+Astraform binds the campaign, approval, queue state, summary and review facts
+from one observation. The response keeps `scenario: "launch-blocker"` and the
+actual `disposition` separate from the customer-facing `responseText`. The
+plain-text interface retains its scenario and decision headers.
+
+The agency extracts the customer instruction
 and complete bounded facts before constructing the model input; transport IDs do
 not displace the customer's request. Instructions are limited to 8,000 characters
 and serialized facts to 16,000; oversized current input is rejected, not silently

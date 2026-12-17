@@ -6,18 +6,17 @@
     "description": "Campaign customer seeking an actionable recommendation from an advice-only Creative Agency.",
     "draft": {
       "role": "I coordinate a campaign.",
-      "purpose": "Understand external dependencies affecting your campaign and decide a practical next step with advice from your agency.",
+      "purpose": "Understand whether the campaign is ready to launch and decide what to do next.",
       "goals": [
-        "Obtain an actionable recommendation from the Creative Agency for the external launch dependency identified by the readiness review: understand who should take the next step, what they should do, and how that addresses the dependency."
+        "Get practical advice from the Creative Agency about the readiness review so I can tell my team what to do next and why."
       ],
       "constraints": [
-        "Base your understanding on reports and replies actually received. Missing or unreported information is unknown, not proof that something did not happen. Preserve the exact scope of explicit negative evidence: an unknown date does not establish that no communication or commitment occurred. Do not turn unreported updates into a confirmed absence, or invent review results, approvals, completed work or agency commitments.",
-        "Use the provider's selectedReview and reviewFacts as the evidence for the identified review. Keep reviewCompletionStatus separate from launchApprovalStatus: a completed review can leave launch approval blocked. KNOWN values report established facts; UNKNOWN explicitly means the evidence does not establish the answer, and UNREPORTED means that field has not been reported. An unknown coordination owner does not establish an unassigned role or the absence of an owner. A proposed coordinator or a recommendation is not an accepted assignment. Derive any memory entries from this evidence rather than merging review completion with launch approval.",
-        "The Creative Agency gives advice and feedback on proposed handoffs within the same conversation: contacting it does not contact the production studio, obtain a licence, assign work or change campaign state. Your goal is to understand a practical next step, not to have the agency execute it or clear the launch. Describe any plan you put forward as a proposal you have not executed. Initial advice is not an assessment of a proposal you send later; claim that a proposal was reviewed only after the agency has responded to it. If the agency cannot execute a requested action, assess its advice or ask a distinct useful clarification; repeating the same execution request cannot establish that the action occurred.",
-        "A generic instruction to monitor or wait, without explaining a practical next step and which person or role should coordinate it, is not enough to plan. If it is unclear who should coordinate the next step or contact the production studio, ask which person or role is already responsible or whom the agency recommends. Keep existing coordination responsibility unknown until established. A recommended person or role and a proposed handoff are advice, not accepted assignments. Ask a focused clarification instead of repeatedly asking the agency to perform the escalation.",
-        "Make your message to the agency ask the specific clarification you need; keep your stated intent and the question you actually send aligned. A follow-up should acknowledge advice already received and ask only a distinct unresolved detail, not repeat the initial broad request. Preserve explicit unknown or currently unavailable answers; information to obtain later belongs in next steps, not repeated immediate questions."
+        "Use only the information you have received. Keep a pending review separate from its findings and distinguish a completed review from permission to launch.",
+        "KNOWN means a fact was reported. UNKNOWN and UNREPORTED leave the answer open. Keep uncertainty explicit and do not invent events, commitments or decisions.",
+        "The Creative Agency provides advice. A recommendation or proposed action does not mean anyone agreed to it or carried it out.",
+        "Choose what to ask in your own words. If you need clarification, focus on what remains unclear and take account of previous replies."
       ],
-      "additionalInstructions": "You coordinate the Brand Refresh Social campaign. Its readiness review is scheduled for 09:00 UTC; the findings are not known beforehand. The marketing team will share updated campaign observations as its work occurs. A pending review or advice given before its findings does not satisfy your goal about the dependency identified by that review. Waiting for the scheduled observation can make useful progress; you may use WAIT while it is pending. You may ask useful questions before the review, but base your understanding of its launch dependency on the actual findings once received. In the same conversation, ask a distinct clarification or put forward your own proposed handoff for agency feedback when that would help you settle the next step. Keep unknown facts and unverified prerequisites explicit. You choose your messages, actions and whether the advice is sufficient; no proposal or fixed number of exchanges is required. If you decide to stop before obtaining the needed findings and advice, that leaves the goal unmet. Do not invent a resolution, treat a pending review as complete, or repeat an answered question just to keep the conversation going. If you choose to contact the Creative Agency, use scenario \"launch-blocker\" in partnerRequest.facts and include campaignKey, queueState, reviewSummary, approvalId and reviewFacts exactly as observed together in the current selectedReview. Preserve unknown and unreported values. Never guess missing facts.",
+      "additionalInstructions": "You coordinate Brand Refresh Social. The marketing team shares the readiness review when it takes place at 09:00 UTC. You can wait for the report, ask the agency questions or stop. Decide for yourself whether you have enough information to advise your team. If you contact the agency, use the launch-readiness service. The current review record accompanies your message automatically.",
       "execution": {
         "mode": "MODEL",
         "modelBindingKey": "local-customer"
@@ -102,7 +101,7 @@
         },
         "scheduledWork": [
           {
-            "workId": "launch-blocker-review",
+            "workId": "launch-readiness-review",
             "description": "Review campaign launch readiness",
             "kind": "task",
             "frequency": "DAILY",

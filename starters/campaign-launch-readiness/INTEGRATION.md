@@ -40,39 +40,21 @@ observation to Quinn. No global clock or elapsed real-time delay drives the
 review. The customer chooses its messages and actions using its persona and
 goal; its outcome is not guaranteed.
 
-Quinn seeks an **actionable recommendation** for the observed external
-launch dependency: who should take the next step, what they should do and how
-that addresses the dependency. A generic instruction to monitor or wait without
-those details does not give Quinn a practical next step. Quinn can ask for material
-clarification or propose a handoff and ask the agency what it addresses and what
-remains unverified. One adequate reply may resolve the enquiry; further feedback
-can help when a useful question remains. The customer chooses its proposals,
-messages, waits and stopping decision. The sample does not script follow-up,
-force a FINISH decision or enforce a minimum number of turns.
+Quinn wants a practical recommendation about readiness and who could
+coordinate the next step. Quinn can ask for clarification, propose a plan,
+wait or stop. Customers choose their messages and decide when they have
+enough information. The starter sets no minimum number of turns.
 
-The Creative Agency provides advice and proposal feedback; a request does not
-contact the production studio, assign work, obtain a licence or clear the launch.
-Quinn's goal concerns understanding the finding and getting practical advice.
-If an escalation coordinator is unknown, a useful clarification distinguishes an established
-responsibility from a recommendation about which person or role should coordinate
-the next step or contact the studio. Repeating a request for execution through an
-advice-only service is not progress, and model summaries cannot establish work
-that has no confirming observation. Quinn's actual message should ask the specific
-clarification identified in the customer's intent, rather than resend a broad
-request while merely describing a more focused question in a summary.
+The Creative Agency can give advice and proposal feedback. Sending a message
+does not contact the studio, assign work, obtain a licence or clear the launch.
 
-The customer and agency instructions distinguish unreported information from an
-explicit negative fact and preserve the scope of observed responsibilities. Both
-roles are asked to acknowledge supplied answers, including unknown or unavailable
-answers, and ask again only for a distinct material detail or changed evidence.
-Information to obtain later belongs in proposed next steps. Agreement with advice
-does not establish a new execution commitment. These instructions guide the
-models; original unsupported or repetitive answers remain observable.
-The agency also distinguishes a completed readiness review from blocked launch
-approval; completion of the review does not mean the campaign is approved.
-The provider reports separate `reviewCompletionStatus` and `launchApprovalStatus`
-facts. Customer memory should preserve those distinctions. These are domain-owned
-business facts, rather than platform-wide status fields or output validation.
+When reviewing a conversation, compare each message with the facts available
+at that point. Did the agency wait for evidence before describing the problem?
+Did it distinguish a proposed coordinator from someone who has accepted the
+work? Could Quinn tell the difference between a completed review and an
+approved launch? Check the actual conversation and the provider's
+`reviewCompletionStatus` and `launchApprovalStatus` separately. An answer can
+be incomplete or incorrect even when it matches the configured disposition.
 
 The scheduled review separates its narrative evidence, `payload.reviewFinding`,
 from explicit domain-owned `payload.reviewFacts`:
@@ -97,10 +79,9 @@ and launch approval.
 The payload names the seeded approval `brand-refresh-social-review` explicitly.
 The provider publishes the finding and its structured facts in `selectedReview`
 only when the 09:00 work executes. Before then, the customer sees the pending
-review description and unreported review facts. The future fixture remains in
-operator configuration, not advance knowledge in the customer's initial facts.
-Historical checkpoints without structured facts also remain unreported; the
-provider does not infer facts from their prose.
+review description and two `UNREPORTED` statuses. Finding-specific fields
+are absent. The same applies to historical checkpoints without a selected
+review. The provider does not infer facts from prose.
 
 The customer chooses whether and when to contact the agency and what to ask.
 The proposed request must first satisfy [the input schema](input.schema.json).
@@ -195,7 +176,7 @@ the running agency for either provider, including any custom model changes.
 ```properties
 simulation.event.runtime.domain.bindings.marketing-ops.base-url=http://host.docker.internal:18090
 simulation.event.runtime.domain.bindings.marketing-ops.domain-id=marketing-ops
-simulation.event.runtime.domain.bindings.marketing-ops.binding-revision=marketing-ops-native-review-facts-v4
+simulation.event.runtime.domain.bindings.marketing-ops.binding-revision=marketing-ops-native-review-facts-v5
 simulation.event.runtime.domain.bindings.marketing-ops.allow-insecure-http=true
 simulation.event.runtime.a2a.enabled=true
 simulation.event.runtime.a2a.request-timeout=150s
@@ -203,6 +184,7 @@ simulation.event.runtime.a2a.poll-timeout=150s
 simulation.event.runtime.a2a.targets.creative-agency.base-url=http://host.docker.internal:18091
 simulation.event.runtime.a2a.targets.creative-agency.binding-revision=agency-gemini-v1
 simulation.event.runtime.a2a.targets.creative-agency.allow-insecure-http=true
+simulation.event.runtime.a2a.targets.creative-agency.customer-reply-pointer=/responseText
 ```
 
 If the agency requires a token, configure
@@ -210,26 +192,24 @@ If the agency requires a token, configure
 secret configuration. Never place that secret in the Catalog or launch body.
 
 Set the target's `input-schema-json` from [input.schema.json](input.schema.json).
-An agency request must pass that schema before trusted binding. In
-`partnerRequest.facts`, set `scenario` to `launch-blocker` and include
-`approvalId`, `campaignKey`, `queueState`, `reviewSummary` and `reviewFacts`
-from the same `/domain/observation/selectedReview` record. Preserve the exact
-review summary and structured facts. Use the current observation only.
-The provider can report `review_pending`, `blocked`, `active` or `clear`.
-Before 09:00, the summary describes the pending task and the findings
-are unreported. The provider publishes its finding when the review runs.
+For the supplied templates use `{"scenario":"launch-readiness"}` as the
+customer's `partnerRequest.facts`. Keep `requestFactBindingMode` set to
+`RESOLVE_TRUSTED`. The schema accepts the selector alone or the selector with
+the full review record. Partial records fail validation.
 
-A missing or malformed required field can cause `MODEL_RESPONSE_INVALID_SCHEMA`
-before dispatch. Check the customer model's structured request and the
-active input schema. Never infer missing fields from narrative text or
-substitute an aggregate queue state. For a valid request,
-`requestFactBindingMode: "RESOLVE_TRUSTED"` uses `requestFactBindings` to
-source those five fields from the latest accepted provider observation.
-Missing trusted evidence still prevents dispatch. Omitting the mode or using
-`VALIDATE` retains exact-match validation.
+Before dispatch, Astraform sets `approvalId`, `campaignKey`, `queueState`,
+`reviewSummary` and `reviewFacts` from the latest accepted
+`/domain/observation/selectedReview`. Missing trusted evidence prevents
+dispatch. The provider validates individual findings and exposes those fields
+only once the review has run. The agency returns the advice in `responseText`.
+Read `scenario` and `disposition` from the separate response fields for evaluation.
+
+Use matching versions of the provider, agency and request schema. An old
+agency may reject the new selector. If you see `MODEL_RESPONSE_INVALID_SCHEMA`,
+check the active schema and the proposed facts before retrying.
 
 The current provider revision is
-`marketing-ops.native-events.v4`; update its Runtime binding and the target's
+`marketing-ops.native-events.v5`; update its Runtime binding and the target's
 input schema/revision together before creating new runs.
 
 Quinn may legitimately contact the agency before the review. The LLM receives the
