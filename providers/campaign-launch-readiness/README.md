@@ -59,7 +59,7 @@ java -jar target/marketing-ops-remote.jar \
 
 The existing service/controller implements
 `remote-domain.native-state-transform.v1`, with provider revision
-`marketing-ops.native-events.v4`. Revision headers pin requests and replies.
+`marketing-ops.native-events.v5`. Revision headers pin requests and replies.
 `prepare` seeds a per-customer checkpoint at the supplied logical start and
 executes work due exactly at that start. `domain-system-work-window` reuses
 existing review/escalation/readiness rules for the next `(previous, current]`
@@ -110,11 +110,10 @@ bindings use that same selected record, rather than mixing aggregate status
 with another approval's finding. It is the latest review snapshot, not a full
 approval history.
 
-Before due work, the customer sees the existing first pending task and
-`UNREPORTED` review facts. Future findings stay in operator-owned
-schedule/checkpoint data until execution. Historical checkpoints without a
-selected review remain readable and receive unreported facts; the provider does
-not infer facts from their prose. The
+Before the review runs, `reviewFacts` contains just `reviewCompletionStatus`
+and `launchApprovalStatus`, both `UNREPORTED`. The provider publishes the
+finding and its fields when work executes. It reads historical checkpoints
+without a selected review using the same two unreported statuses. The
 [example request schema](../../starters/campaign-launch-readiness/input.schema.json)
 binds the selected record through the platform's existing fact-binding mechanism.
 `prepare` at the exact review boundary applies the finding immediately;

@@ -359,8 +359,11 @@ class MarketingOpsRemoteDomainControllerTest {
         JsonNode prepared = nativePost("prepare", nativePrepare(start, review + 60_000, List.of(schedule)));
         JsonNode initial = prepared.at("/result/projection/runtimeMetadata/nativeSimulation/observation/selectedReview");
         assertThat(initial.at("/reviewFacts/reviewCompletionStatus").asText()).isEqualTo("UNREPORTED");
-        assertThat(initial.at("/reviewFacts/documentSupplier/knowledge").asText()).isEqualTo("UNREPORTED");
-        assertThat(initial.toString()).doesNotContain(finding, "external production studio");
+        assertThat(initial.at("/reviewFacts/launchApprovalStatus").asText()).isEqualTo("UNREPORTED");
+        assertThat(initial.path("reviewFacts").size()).isEqualTo(2);
+        assertThat(prepared.at("/result/projection/runtimeMetadata/nativeSimulation/observation").toString())
+                .doesNotContain(finding, "external production studio", "licenceDocument", "documentSupplier",
+                        "rightsHolder", "licensingAuthority", "coordinationOwner", "deliveryDate");
 
         JsonNode reviewed = nativePost("domain-system-work-window", nativeWindow(prepared, review, List.of("task"), 1));
         JsonNode selected = reviewed.at("/result/projection/runtimeMetadata/nativeSimulation/observation/selectedReview");
@@ -400,8 +403,8 @@ class MarketingOpsRemoteDomainControllerTest {
         assertThat(selected.get("approvalId").asText()).isEqualTo(historical.at("/nextState/data/pendingApprovals/0/approvalId").asText());
         assertThat(selected.at("/reviewFacts/reviewCompletionStatus").asText()).isEqualTo("UNREPORTED");
         assertThat(selected.at("/reviewFacts/launchApprovalStatus").asText()).isEqualTo("UNREPORTED");
-        assertThat(selected.at("/reviewFacts/licenceDocument/knowledge").asText()).isEqualTo("UNREPORTED");
-        assertThat(selected.at("/reviewFacts/licenceDocument/value").isMissingNode()).isTrue();
+        assertThat(selected.path("reviewFacts").size()).isEqualTo(2);
+        assertThat(selected.at("/reviewFacts/licenceDocument").isMissingNode()).isTrue();
         nativePost("domain-system-work-window", nativeWindow(historical, start + 60_000, List.of("task"), 1));
     }
 

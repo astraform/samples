@@ -69,7 +69,7 @@ import ai.astraform.remote.domain.openapi.models.RemoteDomainCustomerDecisionTri
 @Service
 public class MarketingOpsRemoteDomainService {
     public static final String NATIVE_PROFILE = "remote-domain.native-state-transform.v1";
-    public static final String NATIVE_PROVIDER_REVISION = "marketing-ops.native-events.v4";
+    public static final String NATIVE_PROVIDER_REVISION = "marketing-ops.native-events.v5";
     private static final int MAX_NATIVE_WORK = 32;
     private static final long MAX_NATIVE_TIME = 253402300799999L;
     private static final List<String> NATIVE_WORK_KINDS = List.of("task", "action");
@@ -1086,11 +1086,14 @@ public class MarketingOpsRemoteDomainService {
 
     private Map<String, Object> selectedReviewProjection(MarketingOpsRemoteState state) {
         if (!state.selectedReview().isEmpty()) return state.selectedReview();
-        if (state.pendingApprovals().isEmpty()) return Map.of("reviewFacts", reviewFacts(Map.of()));
+        // A pending review has no findings yet. Even the names of future checks can suggest an answer.
+        Map<String, String> pending = Map.of(
+                "reviewCompletionStatus", "UNREPORTED", "launchApprovalStatus", "UNREPORTED");
+        if (state.pendingApprovals().isEmpty()) return Map.of("reviewFacts", pending);
         MarketingOpsApproval approval = state.pendingApprovals().getFirst();
         return new LinkedHashMap<>(Map.of("approvalId", approval.approvalId(), "campaignKey", approval.campaignId(),
                 "queueState", queueState(List.of(approval)), "reviewSummary", approval.summary(),
-                "reviewFacts", reviewFacts(Map.of())));
+                "reviewFacts", pending));
     }
 
     private List<RemoteDomainScheduleItem> scheduleProjection(
