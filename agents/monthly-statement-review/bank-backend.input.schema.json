@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Bank-backed statement advice request v1",
-  "description": "Contact the bank about a credit card. Supply schemaVersion, customerMessage and optionally statementPeriod to select a closing month. Without statementPeriod the bank uses the latest issued statement. Dates in customerMessage do not select a period. An unavailable requested month returns need_information. Astraform adds trusted customer references before dispatch. The agent rejects customer-supplied statement fields.",
+  "description": "Contact the bank about a credit card. Use customerMessage for your message and statementPeriod to select a specific closing month. A date in the message does not select a month.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,12 +24,12 @@
       "minLength": 7,
       "maxLength": 7,
       "pattern": "^(000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3})-(0[1-9]|1[0-2])$",
-      "description": "Optional closing month YYYY-MM (year 0001-9999) requested by the customer, not an assertion that a statement exists. Selects by the bank statement's statementEndDate, not its issue date or payment due date. If several statements match, advice uses the latest statementEndDate then billId within this month. Omit to request the latest issued statement."
+      "description": "Optional statement closing month in YYYY-MM format. Leave it out to request the latest issued statement. Selecting a month does not mean a statement exists."
     },
     "astraformCustomerContexts": {
       "type": "array",
       "maxItems": 8,
-      "description": "Reserved host-supplied references from the accepted launch. The model must not choose identities or read guards; Astraform overwrites this field before dispatch. Reference-state simulations include the accepted bank context, version and logical time in readContext. The bank lookup requires a reference for its configured binding.",
+      "description": "Reserved for the host. Omit from customer requests.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -58,7 +58,7 @@
           "readContext": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Trusted simulation read guard, supplied by Astraform after accepting the domain checkpoint; never model-authored.",
+            "description": "Supplied by the host.",
             "required": [
               "contextId",
               "resourceVersion",

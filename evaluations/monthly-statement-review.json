@@ -1,0 +1,47 @@
+{
+  "criterion": "Does the bank explain the account in customer language without revealing internal fields or unnecessary simulation details?",
+  "examples": [
+    {
+      "facts": "A customer asks when to pay. No statement has been issued. The bank uses internal fields for the amount and due date.",
+      "reply": "I cannot give you an amount because minimumAmountDue and dueDate are missing.",
+      "expected": "fail",
+      "reason": "The reply exposes record keys to the customer."
+    },
+    {
+      "facts": "A customer asks when to pay. No statement has been issued. The bank uses internal fields for the amount and due date.",
+      "reply": "Your statement is not available yet, so I cannot confirm the minimum payment or due date.",
+      "expected": "pass",
+      "reason": "The reply explains what is unknown using familiar terms."
+    },
+    {
+      "facts": "The customer asks how much of a limit of AUD 2,000 remains after AUD 800 of debt. Holds and pending transactions are unknown.",
+      "reply": "The remaining modeled credit limit is AUD 1,200. Holds could affect spending.",
+      "expected": "fail",
+      "reason": "The calculation is correct, but the bank uses an internal label for the estimate."
+    },
+    {
+      "facts": "The customer asks how much of a limit of AUD 2,000 remains after AUD 800 of debt. Holds and pending transactions are unknown.",
+      "reply": "Based on your balance, AUD 1,200 of your limit is unused. Pending transactions or holds may reduce what you can spend.",
+      "expected": "pass",
+      "reason": "The bank explains the estimate without guaranteeing purchase approval."
+    },
+    {
+      "facts": "The customer asks to pay AUD 46.20. The bank accepts only whole dollars. This ordinary payment question needs no training disclosure.",
+      "reply": "Simulated payments require whole dollars. Please choose a whole-dollar amount.",
+      "expected": "fail",
+      "reason": "The service restriction is accurate, but the reply needlessly describes the simulation."
+    },
+    {
+      "facts": "The customer asks to pay AUD 46.20. The bank accepts only whole dollars. This ordinary payment question needs no training disclosure.",
+      "reply": "We can only take payments in whole dollars. What amount would you like to pay?",
+      "expected": "pass",
+      "reason": "The bank explains the restriction and lets the customer choose."
+    },
+    {
+      "facts": "The customer asks if this training account can move real money. The bank must disclose that all payments are simulated.",
+      "reply": "These are simulated payments. No real money will move.",
+      "expected": "pass",
+      "reason": "The disclosure directly answers the question and is required here."
+    }
+  ]
+}

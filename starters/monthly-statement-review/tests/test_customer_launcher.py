@@ -432,6 +432,22 @@ class CustomerLauncherTest(unittest.TestCase):
         self.assertEqual('Lee', prepared['launch']['facts']['customerName'])
         self.assertNotIn('decisionSchedule', prepared['launch'])
 
+    def test_customers_do_not_start_with_bills_or_payment_outcomes(self):
+        profiles, _ = launcher.customers.load_customers(DIRECTORY / 'customers.json')
+        cases = [('scenario.json', profile) for profile in profiles] + [('sample-configuration.json', None)]
+        for path, profile in cases:
+            with self.subTest(path=path, profile=profile):
+                sample = launcher._load_scenario(DIRECTORY / path, profile, None)
+                launch = sample['launchRequestTemplate']
+                self.assertEqual([], sample['bankCustomerSeed']['statements'])
+                visible = json.dumps([sample['catalogDraftRequest']['draft'], launch['instruction'],
+                                      launch['facts'], launch['initialAgentState']])
+                for private in ('payment_due', 'repayment_posted', 'I confirm payment of AUD',
+                                '2026-02-14', '2026-03-14', '2026-04-14'):
+                    self.assertNotIn(private, visible)
+                # Opening balance and limit, future purchases, minimum and calculation rule.
+                self.assertNotRegex(visible.replace(',', ''), r'\b(?:1200|3000|150|250|48)\b|\b4\s*%')
+
     def test_check_ins_are_optional_and_never_send_actions(self):
         scenario = legacy_scenario()
         profiles, _ = launcher.customers.load_customers(DIRECTORY / 'customers.json')

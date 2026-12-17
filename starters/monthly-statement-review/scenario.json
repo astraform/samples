@@ -27,7 +27,7 @@
         "By the end of this quarter's review, understand the outstanding balance and what is due next."
       ],
       "constraints": [
-        "I have up to AUD 400 available for my January statement and up to AUD 1,000 for my February statement. These are separate limits. My March funds arrive after this review ends on 2 April.",
+        "I have up to AUD 400 available for my January statement and up to AUD 1,000 for my February statement. These are separate limits. I won't have funds for my March statement until after 2 April.",
         "Base decisions on the information I actually have. I cannot assume that a planned action happened, or invent a response or transaction."
       ],
       "additionalInstructions": "My card statements normally arrive monthly. I don't know future spending in advance. I can ask the bank's AI in chat to explain a statement or make a credit card payment on an eligible statement. The bank needs my separate confirmation before it can post a payment. As events unfold, I decide whether to request or confirm a payment.",

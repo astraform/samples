@@ -108,8 +108,13 @@ Set the following in the initialized starter's `private/partner.env`.
 
 One model attempt must return a complete answer within 4,096 characters
 and a total response of at most 1 MiB. The agent rejects truncated responses,
-unsupported dates it recognizes and inconsistent date labels. These checks
-cannot establish that an answer is accurate. A successful health check only
+inconsistent date labels, recognised unsupported dates and answers that
+quote internal field names such as `minimumAmountDue`. Ask the model to
+describe unused credit as an estimate, without promising purchase approval.
+For ordinary payment requests, use customer language. If asked whether
+money actually moves, explain that the account is fictional.
+An invalid answer fails the request. The agent does not substitute new
+advice. These checks cannot establish accuracy. A successful health check only
 establishes service availability. Keep partner logs and customer records
 private. Model diagnostics can expose prompts and raw responses.
 

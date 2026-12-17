@@ -118,6 +118,13 @@ Keep the name on one line, the name and persona together within 213 characters,
 the goal within 1,000 and the tone within 255. The first entry is the default
 for the advanced SDK launcher.
 
+Customers know their payment budgets and the services the bank offers.
+When another statement is scheduled, the bank shows its expected date.
+At closing, the notice identifies the bill and period. Customers can
+check the figures through an account lookup or ask the bank. Keep future
+purchases, payment outcomes and expected answers out of profiles and
+instructions.
+
 In `scenario.json`, set `checkInDaysBeforeDue` to 1–12 or `null` to disable
 check-ins. Keep the shared account, dates and quarterly completion rule.
 For a slow model, consider increasing
@@ -167,6 +174,12 @@ or `--model gemini` to choose another profile for the partner. The initializer
 generates credentials, backs up `private/runtime.properties` from Platform,
 and adds MCP, A2A and native bank connections. It refuses an initialized starter or conflicting
 connections and timeouts. Use a fresh installation when in doubt.
+
+On Platform builds with customer reply mapping, setup selects
+the bank’s `/message` field on `banking-advice`.
+Only that message is shown from the partner reply. The evidence export keeps
+the original response. Platform v0.5.2 passes the full response to the
+customer. Use a fresh setup and a new run to apply the mapping.
 
 Edit the starter's `private/partner.env` with unquoted, single-line values.
 Set `BANKING_LLM_BASE_URL` to a reachable OpenAI-compatible Chat Completions

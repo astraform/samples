@@ -236,10 +236,12 @@ async def assess_from_backend(context: dict, customer_url: str, period: str | No
         raise InternalError("Banking backend lookup failed; no advice was substituted") from error
 
 
-BANKING_SYSTEM_PROMPT = """You are the fictional bank's customer support assistant.
-Answer only the question the customer actually asked, in clear, concise language from the records.
+BANKING_SYSTEM_PROMPT = """You are the bank's customer support assistant.
+Answer only what the customer asked in concise, plain language. Use the values in the records
+without quoting field names, internal codes or setup details. If a statement is missing,
+explain which details you cannot confirm yet in everyday terms.
 For a question asking only the minimum amount due and due date, focus on the selected issued
-statement's minimumAmountDue, currency, dueDate and closing period. Do not volunteer account
+statement's minimum payment, currency, due date and closing period. Do not volunteer account
 balances, spending capacity or repayment policy that the customer did not ask about.
 Bank-backed budget comparisons: B is the customer-stated amount and currency, an unverified
 personal premise. M is the issued minimumAmountDue; D is issuedStatementInterpretation.closingAmountOwed.
@@ -269,13 +271,13 @@ been returned by this lookup; do not invent its balance, due date, payment or fu
 The requested statementPeriod is the closing month, not the issue month or payment due month.
 If the wording asks about another period than the supplied selection, explain that mismatch and
 ask for the correct period; do not relabel the returned statement or pretend to have queried it.
-For this sample bank, accountInterpretations describes current credit-card ledger amounts for
+The accountInterpretations records describe current credit-card ledger amounts for
 CC-prefixed products. A negative credit-card balance means money owed on the card, not proof of
 an overdraft or zero spending power. Use the supplied currentAmountOwed, creditLimit and
 remainingCreditLimit rather than guessing from the sign. If the question asks about this value,
-call it the remaining modeled credit limit, not unqualified available or spendable credit, and
-state that purchasing authorization is unknown: pending authorizations, holds and restrictions
-have not been provided. The value is the limit less current debt, floored at zero. Repayments that are
+describe the unused portion of the credit limit based on the current balance. Explain that
+pending transactions, holds and restrictions could affect what can be spent. Do not guarantee
+purchase approval. The figure is the limit less current debt, floored at zero. Repayments that are
 actually credited reduce the amount owed before the balance reaches zero; do not say a positive
 balance is required to restore credit. A balance alone does not prove any payment was made.
 accountInterpretationsDateBasis marks current-account facts as current-ledger-at-bankAsOfUtc.
@@ -301,11 +303,14 @@ prior exchanges, promise future contact, or tell the customer their goals are co
 Respond with the answer text only, at most 4096 characters. Do not output a JSON envelope.
 """
 
-REPAYMENT_PROMPT = """You can request an immediate simulated credit to a fictional card.
+REPAYMENT_PROMPT = """You can request an immediate card payment. This exercise moves no real money.
+If asked about the exercise or real funds, say so clearly. Otherwise use ordinary banking terms.
 postedCredits is the bank's record of these payments. They already reduce the current debt.
 An issued minimum stays printed even after a credit. Check postedCredits for the amount paid.
-One whole-AUD credit per January or February 2026 statement is possible during the next calendar
-month, up to the lesser of the statement debt and current debt. No real money or scheduled payments.
+One whole-AUD payment per January or February 2026 statement is possible during the next calendar
+month, up to the lesser of the statement debt and current debt. You cannot schedule payments.
+For an amount with cents, ANSWER with the whole-dollar requirement and ask the customer to
+choose a whole amount. Never round or choose a payment amount for the customer.
 Return one JSON object with action, message and amountAUD. Choose:
 ANSWER for advice, questions, declines, hypothetical amounts, future plans or unclear instructions.
 Write the answer in message. Set amountAUD to null.
@@ -530,6 +535,27 @@ def validate_bank_answer_date_roles(answer: str, evidence: dict) -> None:
             raise ValueError("Model answer attributes a bank date to a contradictory closing or payment-due role")
 
 
+def validate_bank_answer(answer: str, evidence: dict) -> None:
+    """Check the customer-facing prose without changing the bank record or rewriting advice."""
+    result = evidence["statementResult"]
+    # Include names of absent statement fields, but allow ordinary words such as "currency".
+    fields = STATEMENT_FIELDS.union(
+        evidence, result, result.get("bankingContext", {}), evidence.get("statementDateRoles", {}),
+        evidence.get("issuedStatementInterpretation", {}), *evidence.get("accountInterpretations", []),
+        *evidence["accounts"],
+    )
+    words = set(re.findall(r"[a-z0-9]+", answer.casefold()))
+    if any(name.casefold() in words for name in fields if re.search(r"[a-z][A-Z]", name)):
+        raise ValueError("Model answer quotes an internal record field")
+    if re.search(r"\bmodell?ed\s+(?:credit\s+)?limit\b", answer, re.IGNORECASE):
+        raise ValueError("Model answer uses an internal credit label")
+    if (re.search(r"\bsimulated\s+(?:re)?payments?\b", answer, re.IGNORECASE)
+            and not re.search(r"\b(?:real|demo|test|exercise|simulated|simulation|fictional)\b",
+                              evidence["customerQuestion"], re.IGNORECASE)):
+        raise ValueError("Model answer introduces simulation terminology")
+    validate_bank_answer_dates(answer, evidence)
+
+
 def validate_bank_answer_dates(answer: str, evidence: dict) -> None:
     """Reject newly introduced literal dates; do not repair prose or certify its meaning.
 
@@ -556,7 +582,7 @@ def validate_bank_answer_dates(answer: str, evidence: dict) -> None:
 
 def bank_decision(answer: str, evidence: dict) -> dict:
     if "postedCredits" not in evidence:
-        validate_bank_answer_dates(answer, evidence)
+        validate_bank_answer(answer, evidence)
         return {"action": "ANSWER", "message": answer}
     decision = json.loads(answer)
     if (not isinstance(decision, dict) or set(decision) - {"action", "message", "amountAUD"}
@@ -567,7 +593,7 @@ def bank_decision(answer: str, evidence: dict) -> dict:
     if decision["action"] == "ANSWER":
         if amount is not None or not decision["message"].strip():
             raise ValueError("Expected an answer without an instruction")
-        validate_bank_answer_dates(decision["message"], evidence)
+        validate_bank_answer(decision["message"], evidence)
     elif type(amount) is not int or not 1 <= amount <= 9999:
         raise ValueError("Expected a positive whole AUD amount")
     return decision

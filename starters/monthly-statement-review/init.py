@@ -96,6 +96,7 @@ def initialize(platform, model=None):
         f"simulation.event.runtime.a2a.targets.banking-advice.base-url=http://{name}-advice:8099",
         f"simulation.event.runtime.a2a.targets.banking-advice.binding-revision={revision}",
         "simulation.event.runtime.a2a.targets.banking-advice.allow-insecure-http=true",
+        "simulation.event.runtime.a2a.targets.banking-advice.customer-reply-pointer=/message",
         "simulation.event.runtime.a2a.targets.banking-advice.input-schema-json=" + schema,
         f"simulation.event.runtime.domain.bindings.banking-reference.base-url=http://{name}-bank:{port}",
         f"simulation.event.runtime.domain.bindings.banking-reference.domain-id={configuration['domainId']}",

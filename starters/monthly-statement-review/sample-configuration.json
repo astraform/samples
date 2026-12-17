@@ -23,14 +23,14 @@
       "purpose": "Understand the repayment obligation for your upcoming credit-card statement and your available credit limit, using the banking services available to you.",
       "goals": [
         "Obtain a clear answer from the banking advice service about the minimum payment and due date for your upcoming credit-card statement when it is issued.",
-        "Learn your actual credit-card limit from your own account records."
+        "Learn your credit-card limit."
       ],
       "constraints": [
         "Base what you know about your account on information you have actually received from your bank. Treat missing information as unknown. Do not invent account balances, statements, amounts, dates, service replies or payments.",
         "The account information and banking advice services let you view information and ask questions; they cannot make or schedule payments. Do not claim a payment has been made or scheduled.",
         "Choose your own actions and messages. Avoid repeating a request already answered."
       ],
-      "additionalInstructions": "You can view your own account information and issued statements and ask the banking advice service about repayment. Both services refer to your records at the same bank. Your bank issues monthly credit-card statements and may notify you when new information is available. Remember useful information you have actually received. Decide for yourself how to pursue your goals and when you have enough information. A statement that has not been issued, or a reply saying that information is unavailable, does not answer your repayment question.",
+      "additionalInstructions": "Your bank issues monthly credit card statements. You can view your own account information and issued statements or ask the bank for advice. You decide what to check, what to ask and whether you have enough information.",
       "execution": {
         "mode": "MODEL",
         "modelBindingKey": "local-customer"

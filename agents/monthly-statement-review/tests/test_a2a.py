@@ -293,6 +293,27 @@ class BankingBackendAdviceTest(unittest.TestCase):
             self.assertEqual(4, len(self.model_requests))
             self.assertEqual([], self.posts)
 
+    def test_payment_explanations_use_customer_terms_and_allow_explicit_disclosure(self):
+        with self.payment_client() as client:
+            facts = self.payment_request("Can I pay AUD 48.50?")
+            for text in ("Simulated payments must be in whole dollars.", "The minimumAmountDue is AUD 48.",
+                         "You have a remaining modeled credit limit of AUD 1800."):
+                with self.subTest(text=text):
+                    self.model_response = completion(json.dumps({"action": "ANSWER", "message": text}))
+                    rpc = send_message(client, facts)
+                    self.assertEqual(-32603, rpc["error"]["code"])
+                    self.assertNotIn("result", rpc)
+            for question, text in (
+                ("Can I pay AUD 48.50?", "Payments must be in whole dollars. What amount would you like to pay?"),
+                ("Will real money move?", "No. These are simulated payments and no real money moves."),
+            ):
+                self.model_response = completion(json.dumps({"action": "ANSWER", "message": text}))
+                result = send_message(client, self.payment_request(question))["result"]
+                reply = json.loads(result["message"]["parts"][0]["text"])
+                self.assertEqual(text, reply["message"])
+                self.assertNotIn("proposal", reply)
+            self.assertEqual([], self.posts)
+
     def test_agent_and_guarded_bank_must_both_opt_in_to_simulated_payments(self):
         with self.payment_client() as client:
             facts = self.payment_request("Pay AUD 400.")
@@ -533,6 +554,25 @@ class BankingBackendAdviceTest(unittest.TestCase):
     def credit_card(self, **overrides):
         return {"accountId": "customer-a-card", "name": "Credit card", "productCode": "CC001",
                 "balance": "-1200", "currency": "AUD", "limit": "3000", **overrides}
+
+    def test_customer_message_rejects_record_keys_even_when_statement_is_missing(self):
+        self.response_transform = lambda view: view.update(statements=[])
+        facts = self.facts("customer-a")
+        for text in ("Missing `statementEndDate`.", "No minimumAmountDue.", "Check the dueDate.",
+                     "Last updated (bankAsOfUtc).", "Your modelled credit limit is AUD 1800."):
+            with self.subTest(text=text):
+                self.model_response = completion(text)
+                before = len(self.model_requests)
+                rpc = send_message(self.client, facts)
+                self.assertEqual(-32603, rpc["error"]["code"])
+                self.assertNotIn("result", rpc)
+                self.assertEqual(before + 1, len(self.model_requests))
+
+        text = "I don't have your statement yet, so I can't confirm the minimum payment, currency or due date."
+        self.model_response = completion(text)
+        response = json.loads(send_message(self.client, facts)["result"]["message"]["parts"][0]["text"])
+        self.assertEqual(text, response["message"])
+        self.assertIn("minimumAmountDue", response["missingFields"])
 
     def test_negative_card_debt_and_remaining_limit_are_grounded_before_model_call(self):
         def bank_view(view):
@@ -848,7 +888,7 @@ class BankingBackendAdviceTest(unittest.TestCase):
     def test_four_digit_monetary_amounts_are_not_interpreted_as_calendar_years(self):
         self.response_transform = self.issued_card_view
         actual_prose = "The bank shows a limit of 3000 AUD, current debt of 1200 AUD and remaining " \
-                       "modeled limit of 1800 AUD; purchasing authorization is unknown."
+                       "credit limit of 1800 AUD before any holds. Purchasing authorization is unknown."
         self.model_response = completion(actual_prose)
         answer = json.loads(send_message(self.client, self.facts("customer-a"))["result"]["message"]["parts"][0]["text"])
         self.assertEqual(actual_prose, answer["message"])
