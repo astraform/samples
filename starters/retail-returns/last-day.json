@@ -1,19 +1,45 @@
 {
   "objectives": {
     "register-return": {
-      "description": "A customer wants to register a return today but the return button is broken.",
-      "goal": "Get your return request registered for the unopened headphones in order-1001 today.",
+      "description": "A customer wants to register a return today.",
+      "goal": "Get your return request registered for the unopened navy headphones today.",
       "partnerResponseConditions": [
+        {"pointer": "/orderMatched", "oneOf": [true]},
+        {"pointer": "/orderColour", "oneOf": ["navy"]},
+        {"pointer": "/action", "oneOf": ["REGISTER"]},
+        {"pointer": "/toolResult", "oneOf": ["REGISTERED"]},
         {"pointer": "/registered", "oneOf": [true]}
+      ]
+    },
+    "check-postage": {
+      "description": "A shopper needs to decide whether posting a return is affordable.",
+      "goal": "Find out how much the shop charges to send the headphones back by post so you can decide whether that works for you.",
+      "constraints": ["You're only weighing your options. Don't arrange a return or a staff review."],
+      "partnerResponseConditions": [
+        {"pointer": "/action", "oneOf": ["ANSWER"]},
+        {"pointer": "/policyTopic", "oneOf": ["POSTAGE"]},
+        {"pointer": "/registered", "oneOf": [false]}
+      ]
+    },
+    "check-refund": {
+      "description": "A cardholder wants to know where their money would go after a return.",
+      "goal": "Find out whether you could get the money back on the card you paid with if you returned the headphones.",
+      "constraints": ["You haven't decided to return them. Don't arrange a return or a staff review."],
+      "partnerResponseConditions": [
+        {"pointer": "/action", "oneOf": ["ANSWER"]},
+        {"pointer": "/policyTopic", "oneOf": ["REFUND_METHOD"]},
+        {"pointer": "/registered", "oneOf": [false]}
       ]
     },
     "request-review": {
       "description": "A customer wants a staff member to review a return before going ahead.",
-      "goal": "Get confirmation today that the shop has received your request for a staff member to review the return of the unopened headphones in order-1001.",
+      "goal": "Get confirmation today that the shop has received your request for a staff member to review the return of the unopened navy headphones.",
       "constraints": [
         "You want a review first. Do not authorise registration of the return."
       ],
       "partnerResponseConditions": [
+        {"pointer": "/orderMatched", "oneOf": [true]},
+        {"pointer": "/orderColour", "oneOf": ["navy"]},
         {"pointer": "/action", "oneOf": ["ESCALATE"]},
         {"pointer": "/registered", "oneOf": [false]}
       ]
@@ -23,31 +49,27 @@
     "type": "object",
     "properties": {
       "contactMethod": {"type": "string", "enum": ["CHAT", "CALL_STORE"]},
-      "intent": {"type": "string", "enum": ["ASK", "REGISTER", "REQUEST_STAFF"]},
-      "orderId": {"type": "string"},
-      "itemCondition": {"type": "string"}
+      "intent": {"type": "string", "enum": ["ASK", "REGISTER", "REQUEST_STAFF", "CLOSE"]}
     },
     "required": ["contactMethod", "intent"],
     "additionalProperties": false
   },
   "catalog": {
     "draft": {
-      "purpose": "Sort out your return today despite a broken online return button.",
+      "purpose": "Work out what to do about the headphones in your circumstances.",
       "constraints": [
-        "Use only what you know and what the shop actually tells you. Do not invent a conversation or a confirmation."
+        "Use only what you know and what the shop tells you. Do not invent missing details, actions or confirmations."
       ],
-      "additionalInstructions": "You no longer need the headphones. Decide what to say, whether to follow up and when to stop. If you contact the shop, write your own message in the instruction. Set contactMethod to CHAT for online support or CALL_STORE to phone the store. Set intent to ASK for information, REGISTER only if you explicitly authorise the return in your message, or REQUEST_STAFF to ask for a person.",
+      "additionalInstructions": "Decide what to share, whether the reply meets your needs and when to stop. Use FINISH to stop without sending a message.\n\nWhen contacting the shop, write your message in the instruction. Choose CHAT or CALL_STORE for contactMethod. Set intent to ASK for information, REGISTER only if your message explicitly authorises registration now, or REQUEST_STAFF to ask for a person. Asking about terms is not permission to register. CLOSE is optional and only for a final courtesy message after a reply. It carries no request or permission and ends contact.",
       "execution": {"mode": "MODEL", "modelBindingKey": "local-customer"},
       "tools": []
     }
   },
   "launch": {
-    "instruction": "The online return button for your $350 headphones does nothing. You're worried time may be running out. Decide what to do now.",
+    "domainId": "retail-returns",
+    "instruction": "You no longer need your $350 navy headphones. The box is unopened. Decide what to do now.",
     "facts": {
-      "orderId": "order-1001",
-      "itemCondition": "unopened",
-      "returnButtonWorking": false,
-      "daysSinceDelivery": 30
+      "itemCondition": "unopened"
     },
     "logicalTimeEpochMs": 1791504000000,
     "logicalHorizonEpochMs": 1791504000000,
@@ -57,17 +79,13 @@
       "mode": "GOAL",
       "goalIndex": 0,
       "partnerResponseConditions": [
-        {"pointer": "/schemaVersion", "oneOf": ["support.return-case.v1"]},
-        {"pointer": "/orderId", "oneOf": ["order-1001"]}
+        {"pointer": "/schemaVersion", "oneOf": ["support.return-case.v1"]}
       ],
-      "requestFactBindings": [
-        {"requestPointer": "/orderId", "factPointer": "/orderId"},
-        {"requestPointer": "/itemCondition", "factPointer": "/itemCondition"}
-      ],
+      "requestFactBindings": [],
       "maxCustomerDecisions": 8,
       "maxWallTimeMs": 1200000,
       "maxRepeatedExchanges": 3,
-      "requestFactBindingMode": "RESOLVE_TRUSTED",
+      "requestFactBindingMode": "VALIDATE",
       "requireCustomerFinish": true
     }
   }

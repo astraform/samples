@@ -21,6 +21,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ${RETAIL_AGENT_DIR:?Run init.py first}/retailer.py:/starter/retailer.py:ro
+      - ${RETAIL_PROVIDER_DIR:?Run init.py first}/lookup.py:/starter/lookup.py:ro
       - ./runs/${SHOP_DATA}/order.json:/starter/order.json:ro
       - ./runs/${SHOP_DATA}/state:/cases:${STATE_ACCESS}
     networks:
@@ -56,8 +57,31 @@ services:
       - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/scenario.json:/starter/scenario.json:ro
       - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/last-day.json:/starter/last-day.json:ro
       - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/outcomes.py:/starter/outcomes.py:ro
+      - ${RETAIL_PROVIDER_DIR:?Run init.py first}/lookup.py:/starter/lookup.py:ro
       - ./runs/${SHOP_DATA}/order.json:/starter/order.json:ro
       - ./runs/${CASE}:/runs
+    networks: [platform]
+
+  ticket-reader:
+    profiles: [tools]
+    image: ${TOOLS_IMAGE:?Run init.py first}
+    entrypoint: [python, -u, /starter/shop-records.py]
+    command: []
+    user: *user
+    read_only: true
+    healthcheck:
+      disable: true
+    environment:
+      ASTRAFORM_API_BASE: http://dashboard:8084
+      CASE: ${CASE}
+      OBJECTIVE: ${OBJECTIVE:-}
+      SHOP_BINDING: ${SHOP_BINDING:-}
+    volumes:
+      - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/shop-records.py:/starter/shop-records.py:ro
+      - ${RETAIL_INTEGRATION_DIR:?Run init.py first}/outcomes.py:/starter/outcomes.py:ro
+      - ${RETAIL_PROVIDER_DIR:?Run init.py first}/lookup.py:/starter/lookup.py:ro
+      - ./runs/${CASE}:/records/${CASE}:ro
+      - ./runs/last-day/state:/records/last-day/state:ro
     networks: [platform]
 
 networks:

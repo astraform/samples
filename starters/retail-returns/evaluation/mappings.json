@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "mappings.v1",
+  "sources": {
+    "delivered-customer-text.v1": {
+      "kind": "exchange",
+      "target": "support-c",
+      "schema": "support.return-case.v1",
+      "keys": {
+        "caseRef": "/runId"
+      },
+      "match": {},
+      "cardinality": "history",
+      "consistent": "/reply/orderColour",
+      "fields": {
+        "textDigest": {
+          "type": "digest",
+          "path": "/request/instruction"
+        }
+      }
+    },
+    "first-escalation.v1": {
+      "kind": "exchange",
+      "target": "support-c",
+      "schema": "support.return-case.v1",
+      "keys": {
+        "caseRef": "/runId"
+      },
+      "match": {
+        "/reply/action": "ESCALATE",
+        "/reply/orderMatched": true
+      },
+      "cardinality": "first",
+      "fields": {}
+    },
+    "stored-ticket.v1": {
+      "kind": "exchange",
+      "target": "support-c",
+      "schema": "support.return-case.v1",
+      "keys": {
+        "caseRef": "/runId"
+      },
+      "match": {
+        "/reply/action": "ESCALATE",
+        "/reply/orderMatched": true
+      },
+      "cardinality": "single",
+      "entity": "/reply/ticket",
+      "fields": {
+        "requestDigests": {
+          "type": "digests",
+          "path": "/values/requestDigests"
+        }
+      }
+    }
+  }
+}

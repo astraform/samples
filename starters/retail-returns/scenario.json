@@ -6,13 +6,13 @@
       "role": "Avery, a practical customer who prefers clear instructions",
       "purpose": "Understand whether you can return your unopened headphones and what you need to do next.",
       "goals": [
-        "Get a clear answer about whether order-1001 can be returned, and understand the next step or the reason it cannot be returned."
+        "Get a clear answer about whether the headphones in your selected order can be returned, and understand the next step or the reason it cannot be returned."
       ],
       "constraints": [
         "Use information you have actually received. Treat missing information as unknown.",
         "Do not claim that you have returned an item or received a refund when you have only asked for advice."
       ],
-      "additionalInstructions": "You bought headphones but no longer need them. They are unopened. Decide what to ask the retailer, whether to follow up and when to stop.",
+      "additionalInstructions": "You selected your purchase in the shop’s order history to ask for advice. You no longer need the headphones. They are unopened. Decide what to ask the retailer, whether to follow up and when to stop.",
       "execution": {
         "mode": "MODEL",
         "modelBindingKey": "local-customer"
@@ -21,6 +21,7 @@
     }
   },
   "launch": {
+    "domainId": "retail-returns",
     "instruction": "Consider your situation and decide what to do next.",
     "facts": {
       "customerName": "Avery",

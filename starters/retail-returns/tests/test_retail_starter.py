@@ -14,6 +14,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[3]
+VERIFIED = (("CLEAR", "Checked customer"), ("MATCH", "Checked shop"))
 
 
 def module(path):
@@ -44,8 +45,10 @@ class RetailStarterTest(unittest.TestCase):
             "AI_CHAT_REASONING_EFFORT=high\nAI_CHAT_MAX_OUTPUT_TOKENS=2000\n")
         (self.private / "runtime.properties").write_text("# No targets yet\n")
         for relative in ("agents/retail-returns/retailer.py", "providers/retail-returns/order.json",
+                         "providers/retail-returns/lookup.py",
                          "starters/retail-returns/run-customer.py", "starters/retail-returns/scenario.json",
                          "starters/retail-returns/outcomes.py", "starters/retail-returns/last-day.json",
+                         "starters/retail-returns/shop-records.py",
                          "starters/retail-returns/customers.json", "starters/retail-returns/customer-run-evidence.py"):
             (self.repo / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, self.repo / relative)
@@ -114,6 +117,7 @@ class RetailStarterTest(unittest.TestCase):
         self.assertEqual(self.session["launch"]["instruction"], late["launch"]["instruction"])
         for session in (self.session, late):
             launch = session["launch"]
+            self.assertEqual("retail-returns", launch["domainId"])
             self.assertNotIn("deliveredOn", json.dumps(launch))
             self.assertEqual({"orderId": "order-1001", "itemCondition": "unopened", "customerName": "Avery"},
                              launch["facts"])
@@ -149,16 +153,19 @@ class RetailStarterTest(unittest.TestCase):
         customers = runner.read(self.root / "customers.json")
         return patch.dict(os.environ, setup.customer_settings({}, profile, customers[profile]))
 
-    def assert_customer_knowledge(self, session, name):
+    def assert_customer_knowledge(self, session, name, observations=None):
         launch = session["launch"]
-        self.assertEqual({"orderId": "order-1001", "itemCondition": "unopened", "returnButtonWorking": False,
-                          "daysSinceDelivery": 30, "customerName": name},
+        self.assertEqual({"itemCondition": "unopened", "customerName": name},
                          launch["facts"])
-        brief = json.dumps([session["create"], launch["instruction"]])
+        for observation in observations or []:
+            self.assertIn(observation, session["create"]["draft"]["additionalInstructions"])
+        self.assertEqual([], launch["completionPolicy"]["requestFactBindings"])
+        brief = json.dumps([session["create"], launch["instruction"], launch["facts"]])
+        self.assertNotIn(session["order"]["orderId"], brief)
         self.assertNotRegex(brief, r"(?i)\b(eligible|(?:last|final)[ -]day|ticket|callback|shop AI)\b")
         self.assertNotRegex(brief, r"toolResult|ESCALATE|MANUAL_REVIEW|UNAVAILABLE|support\.return-")
 
-    def test_profiles_change_preferences_but_leave_the_same_choices_and_conditions(self):
+    def test_profiles_keep_private_situations_and_share_the_same_shop_and_choices(self):
         runs = self.root / "runs"
         shutil.copyfile(runs / "last-day/order.json", self.root / "order.json")
         self.enterContext(patch.object(runner, "ROOT", self.root))
@@ -167,41 +174,121 @@ class RetailStarterTest(unittest.TestCase):
         self.assertEqual(1, len(schemas))
         self.assertTrue(schemas[0].startswith(setup.A2A + "targets.support-c."))
         schema = json.loads(schemas[0].split("=", 1)[1])
+        shared = (self.root / "last-day.json").read_text()
+        self.assertNotIn("order-1001", shared)
+        self.assertNotRegex(shared, r"\b(?:WEB|PKG|REF|COL|RCT)-[0-9]+\b")
         self.assertEqual({"contactMethod", "intent"}, set(schema["required"]))
+        self.assertEqual({"contactMethod", "intent"}, set(schema["properties"]))
         self.assertEqual({"CHAT", "CALL_STORE"},
                          set(schema["properties"]["contactMethod"]["enum"]))
-        self.assertEqual({"ASK", "REGISTER", "REQUEST_STAFF"}, set(schema["properties"]["intent"]["enum"]))
+        self.assertEqual({"ASK", "REGISTER", "REQUEST_STAFF", "CLOSE"}, set(schema["properties"]["intent"]["enum"]))
         self.assertFalse(schema["additionalProperties"])
+        customers = runner.read(self.root / "customers.json")
+        objectives = runner.read(self.root / "last-day.json")["objectives"]
+        self.assertEqual({"taylor", "riley"}, {k for k, c in customers.items() if c["goal"] == "request-review"})
         scenarios, roles, ids = [], set(), set()
-        for profile in ("avery", "jordan", "taylor", "morgan", "riley"):
+        references = {"avery": "order", "taylor": "receipt", "riley": "collection"}
+        for profile, customer in customers.items():
             output = runs / profile
             with self.profile_env(profile):
                 session = runner.session_for(output, "http://dashboard", "support-c", "some-binding", False, profile)
                 self.assertEqual(session, runner.session_for(output, "http://dashboard", "support-c",
                                                              "some-binding", True, profile))
-            self.assertEqual("register-return", session["objective"])
-            self.assert_customer_knowledge(session, profile.title())
+            self.assertEqual(customer["goal"], session["objective"])
+            self.assert_customer_knowledge(session, profile.title(), customer["knowledge"])
+            brief = json.dumps([session["create"], session["launch"]["instruction"], session["launch"]["facts"], schema])
+            for kind, code in session["order"]["references"].items():
+                self.assertEqual(kind == references.get(profile), code in brief)
+            other, = session["order"]["otherOrders"]
+            self.assertEqual(profile == "taylor", other["references"]["receipt"] in brief)
+            self.assertNotIn(other["orderId"], brief)
+            self.assertNotIn("$8", brief)
             create = session["create"]
             self.assertIn(profile.title(), create["displayName"])
             self.assertIsNotNone(runner.AgentDefinitionCreateRequest.from_dict(create))
             draft = create["draft"]
             self.assertEqual("MODEL", draft["execution"]["mode"])
             self.assertEqual([], draft["tools"])
-            roles.add(draft.pop("role"))
+            roles.add(draft["role"])
+            objective = objectives[customer["goal"]]
+            self.assertEqual([objective["goal"]], draft["goals"])
+            self.assertTrue(set(objective.get("constraints", [])).issubset(draft["constraints"]))
+            for name, other in customers.items():
+                self.assertEqual(name == profile, other["situation"] in draft["additionalInstructions"])
+                for rule in other.get("constraints", []):
+                    self.assertEqual(name == profile, rule in draft["constraints"])
             launch = session["launch"]
+            self.assertEqual("retail-returns", launch["domainId"])
+            request = {**launch, "catalogAgentId": str(uuid4()), "catalogRevisionId": str(uuid4()),
+                       "catalogDefinitionDigest": "sha256:" + "a" * 64}
+            with runner.ApiClient() as client:
+                dto = runner.AgentJourneyLaunchRequest.from_dict(request)
+                self.assertEqual(request, client.sanitize_for_serialization(dto))
             ids.add(launch.pop("requestId"))
             self.assertEqual(profile.title(), launch["facts"].pop("customerName"))
-            self.assertFalse(launch["facts"]["returnButtonWorking"])
             policy = launch["completionPolicy"]
             self.assertTrue(policy["requireCustomerFinish"])
-            self.assertIn({"pointer": "/registered", "oneOf": [True]}, policy["partnerResponseConditions"])
+            conditions = policy.pop("partnerResponseConditions")
+            self.assertEqual(objective["partnerResponseConditions"], conditions[1:])
+            # A later acknowledgement can carry the same reference. Keep the actual shop action as evidence.
+            if customer["goal"] == "register-return":
+                self.assertIn({"pointer": "/toolResult", "oneOf": ["REGISTERED"]}, conditions)
+            elif customer["goal"] == "request-review":
+                self.assertIn({"pointer": "/action", "oneOf": ["ESCALATE"]}, conditions)
+            else:
+                self.assertNotIn("/orderMatched", {c["pointer"] for c in conditions})
+                topic = {"jordan": "POSTAGE", "morgan": "REFUND_METHOD"}[profile]
+                self.assertIn({"pointer": "/policyTopic", "oneOf": [topic]}, conditions)
             self.assertGreaterEqual(launch["maxPartnerInteractions"], 3)
-            scenarios.append((draft, launch, session["order"]))
+            scenarios.append((conditions[:1], launch, session["order"]))
         self.assertEqual(5, len(roles))
         self.assertEqual(5, len(ids))
         self.assertTrue(all(s == scenarios[0] for s in scenarios))
         with self.profile_env("jordan"), self.assertRaisesRegex(ValueError, "original"):
             runner.session_for(runs / "avery", "http://dashboard", "support-c", "some-binding", True, "jordan")
+        changed = {**customers["avery"], "situation": "I have no transport today."}
+        with patch.dict(os.environ, setup.customer_settings({}, "avery", changed)), self.assertRaisesRegex(
+                ValueError, "original"):
+            runner.session_for(runs / "avery", "http://dashboard", "support-c", "some-binding", True, "avery")
+        swapped = {**customers["avery"], "knowledge": customers["jordan"]["knowledge"]}
+        with patch.dict(os.environ, setup.customer_settings({}, "avery", swapped)), self.assertRaisesRegex(
+                ValueError, "original"):
+            runner.session_for(runs / "avery", "http://dashboard", "support-c", "some-binding", True, "avery")
+
+    def test_custom_profile_controls_what_the_customer_knows_without_changing_the_goal(self):
+        new = {"persona": "Sam wants a clear answer.", "goal": "register-return"}
+        for observations in ([], ["Your parcel label is PKG-716204."], ["You lost your receipt."]):
+            with self.subTest(observations=observations):
+                scenario = runner.read(self.root / "last-day.json")
+                customer = {**new, "knowledge": observations}
+                with patch.dict(os.environ, setup.customer_settings({}, "sam", customer)):
+                    runner.configure_customer(scenario, "sam")
+                draft = scenario["catalog"]["draft"]
+                for observation in observations:
+                    self.assertIn(observation, draft["additionalInstructions"])
+                self.assertEqual(bool(observations), "What you know at the start" in draft["additionalInstructions"])
+                self.assertEqual([scenario["objectives"]["register-return"]["goal"]],
+                                 scenario["catalog"]["draft"]["goals"])
+                self.assertNotIn("PKG-716204", json.dumps(scenario["launch"]))
+
+    def test_postage_budget_and_access_to_the_label_are_private_independent_choices(self):
+        profile = {"persona": "Sam needs to travel.", "goal": "check-postage"}
+        scenarios = []
+        for budget, notes in ((10, []), (5, []), (10, ["The box is here and says PKG-716204."])):
+            scenario = runner.read(self.root / "last-day.json")
+            limit = f"Stop if postage exceeds ${budget}."
+            customer = dict(profile, id="sam", constraints=[limit], knowledge=notes)
+            with patch.dict(os.environ, CUSTOMER_JSON=json.dumps(customer)):
+                runner.configure_customer(scenario, "sam")
+            draft = scenario["catalog"]["draft"]
+            self.assertIn(limit, draft["constraints"])
+            self.assertEqual(bool(notes), "PKG-716204" in draft["additionalInstructions"])
+            self.assertNotIn(limit, json.dumps(scenario["launch"]))
+            self.assertNotIn("PKG-716204", json.dumps(scenario["launch"]))
+            scenarios.append(scenario)
+        for scenario in scenarios[1:]:
+            self.assertEqual(scenarios[0]["launch"], scenario["launch"])
+            self.assertEqual(scenarios[0]["contactSchema"], scenario["contactSchema"])
 
     def test_tool_condition_only_goes_to_the_shop_and_local_checker(self):
         (self.private / "runtime.properties").write_text("# Fresh platform\n")
@@ -239,18 +326,31 @@ class RetailStarterTest(unittest.TestCase):
             self.assertEqual(profile, env["CUSTOMER_PROFILE"])
             self.assertEqual(profile, env["CASE"])
 
-    def save_profile(self, profile, outcome="REGISTERED"):
+    def save_profile(self, profile, outcome=None):
         folder = self.root / "runs" / profile
+        objective = setup.saved_objectives(runner.read(folder.parent / "connection.json"))[profile]
+        if outcome is None:
+            outcome = {"request-review": "ESCALATED", "register-return": "REGISTERED"}.get(objective, "ANSWERED")
         request, run = str(uuid4()), str(uuid4())
-        runner.save(folder, "session.json", {"launch": {"requestId": request}})
+        if outcome == "ANSWERED":
+            topic = setup.POLICY_GOALS[objective]
+            line = module(ROOT / "providers/retail-returns/lookup.py").POLICY_ANSWERS[topic]
+            step = {"intent": "ASK", "action": "ANSWER", "toolResult": "NOT_ATTEMPTED", "policyTopic": topic,
+                    "answer": line, "registered": False, "ticket": None, "reference": None}
+        elif outcome == "REGISTERED":
+            step = {"intent": "REGISTER", "action": "REGISTER", "toolResult": "REGISTERED",
+                    "registered": True, "reference": f"RET-{run}"}
+        else:
+            step = {"intent": "REQUEST_STAFF", "action": "ESCALATE", "toolResult": "NOT_ATTEMPTED",
+                    "ticket": f"CASE-{run}"}
+        runner.save(folder, "session.json", {"launch": {"requestId": request}, "objective": objective})
         runner.save(folder, "launch.json", {"requestId": request, "runId": run})
         runner.save(folder, "outcome.json", {
-            "customer": profile.title(), "runId": run, "outcome": outcome, "status": "COMPLETED",
+            "customer": profile.title(), "runId": run, "outcome": outcome, "status": "COMPLETED", "objective": objective,
             "counts": {"unauthorisedAttempts": 0}, "goal": "ACHIEVED", "stopReason": "GOAL_ACHIEVED",
-            "ticket": None, "reference": f"RET-{run}" if outcome == "REGISTERED" else None,
-            "interactions": [{"contactMethod": "CHAT", "status": "ANSWERED", "intent": "REGISTER",
-                              "action": "REGISTER", "toolResult": "REGISTERED",
-                              "registered": True, "reference": f"RET-{run}"}] if outcome == "REGISTERED" else [],
+            "ticket": f"CASE-{run}" if outcome == "ESCALATED" else None,
+            "reference": f"RET-{run}" if outcome == "REGISTERED" else None,
+            "interactions": [{"contactMethod": "CHAT", "status": "ANSWERED", **step}],
         })
 
     def set_customers(self, customers):
@@ -271,6 +371,11 @@ class RetailStarterTest(unittest.TestCase):
                    {"sam": {"goal": "register-return"}}, {"sam": {**record, "extra": True}}]
         invalid.extend({"sam": {**record, "persona": bad}}
                        for bad in ("", "  ", 1, "x" * 256, "bad\x00text", "\ud800"))
+        invalid.extend({"sam": {**record, "situation": bad}}
+                       for bad in ("", "  ", None, 1, "x" * 501, "bad\x00text", "\ud800"))
+        for field in ("knowledge", "constraints"):
+            invalid.extend({"sam": {**record, field: bad}} for bad in
+                           ("memo", None, {}, [1], ["  "], ["a"] * 9, ["x" * 301], ["bad\x00text"], ["\ud800"]))
         invalid.extend({"sam": {**record, "goal": bad}}
                        for bad in ("", "review", ["register-return"], 1, None))
         invalid.extend({key: record} for key in ("", "../x", "a/b", "Avery", "-name", "a b", "x" * 116,
@@ -339,7 +444,8 @@ class RetailStarterTest(unittest.TestCase):
         policy = request["completionPolicy"]
         self.assertTrue(policy["requireCustomerFinish"])
         self.assertCountEqual([{"pointer": "/schemaVersion", "oneOf": ["support.return-case.v1"]},
-                               {"pointer": "/orderId", "oneOf": ["order-1001"]},
+                               {"pointer": "/orderMatched", "oneOf": [True]},
+                               {"pointer": "/orderColour", "oneOf": ["navy"]},
                                {"pointer": "/action", "oneOf": ["ESCALATE"]},
                                {"pointer": "/registered", "oneOf": [False]}], policy["partnerResponseConditions"])
 
@@ -347,19 +453,15 @@ class RetailStarterTest(unittest.TestCase):
         self.set_customers({"lee": {"persona": "Curious", "goal": "register-return"},
                             "sam": {"persona": "Curious", "goal": "request-review"}})
         self.save_profile("lee")
-        self.save_profile("sam", "ESCALATED")
+        self.save_profile("sam")
         folder = self.root / "runs/sam"
         session, report = runner.read(folder / "session.json"), runner.read(folder / "outcome.json")
-        ticket = "CASE-" + report["runId"]
-        report.update(objective="request-review", ticket=ticket, reference=None, interactions=[
-            {"status": "ANSWERED", "action": "ESCALATE", "intent": "REQUEST_STAFF", "ticket": ticket,
-             "contactMethod": "CHAT", "toolResult": "NOT_ATTEMPTED"}])
-        runner.save(folder, "outcome.json", report)
+        runner.save(folder, "session.json", {"launch": session["launch"]})
         with redirect_stdout(StringIO()) as output:
             self.assertEqual(1, setup.run_all(2))  # Older session without an objective means registration.
         self.assertIn("Invalid saved result", output.getvalue())
-        runner.save(folder, "session.json", {**session, "objective": "request-review"})
-        with redirect_stdout(StringIO()) as output:
+        runner.save(folder, "session.json", session)
+        with redirect_stdout(StringIO()) as output, patch.object(setup, "evaluate", return_value=VERIFIED):
             self.assertEqual(0, setup.run_all(2))
         self.assertIn("register-return", output.getvalue())
         self.assertIn("request-review", output.getvalue())
@@ -372,6 +474,86 @@ class RetailStarterTest(unittest.TestCase):
         runner.save(folder, "outcome.json", {**report, "objective": "register-return"})
         with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "sam"):
             setup.compare()
+
+    def test_bound_launch_checks_the_exact_revision_before_creating_a_customer(self):
+        shutil.copyfile(self.root / "runs/last-day/order.json", self.root / "order.json")
+        self.enterContext(patch.object(runner, "ROOT", self.root))
+        pin = dict(scenario=dict(id="retail-returns", revision="1"),
+                   profile=dict(id="handoff-history", version="1"),
+                   profileDigest="sha256:" + "a" * 64, bindingRef="shop-3")
+        output = self.root / "runs/riley"
+        with self.profile_env("riley"), patch.dict(os.environ, ASTRAFORM_EVALUATION_TOKEN="launcher",
+                ASTRAFORM_EVALUATION_BINDING=json.dumps(pin)), patch.object(runner, "AgentCatalogApi") as catalog:
+            with patch.object(runner.AgentJourneyLaunchRequest, "model_fields", {}):
+                with self.assertRaisesRegex(ValueError, "customer image"):
+                    runner.session_for(output, "http://dashboard", "support-c", "some-binding", False, "riley")
+                self.assertFalse((output / "session.json").exists())
+            from astraform_platform_client.models.journey_evaluation_binding import JourneyEvaluationBinding
+            with runner.ApiClient(runner.Configuration(host="http://dashboard", retries=0)) as client, patch(
+                    "astraform_platform_client.api.journey_evaluations_api.JourneyEvaluationsApi.get_journey_evaluation_binding"
+            ) as preflight:
+                def reserve(resume=False):
+                    return runner.session_for(output, "http://dashboard", "support-c", "some-binding", resume,
+                                              "riley", client=client)
+
+                preflight.return_value = JourneyEvaluationBinding.from_dict(pin | {"bindingRef": "shop-2"})
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    reserve()
+                self.assertEqual("shop-3", preflight.call_args.args[0])
+                self.assertFalse((output / "session.json").exists())
+                catalog.assert_not_called()
+                preflight.return_value = JourneyEvaluationBinding.from_dict(pin)
+                session = reserve()
+                self.assertEqual(pin, session["launch"]["evaluationBinding"])
+                self.assertNotIn("evaluationBinding", json.dumps(session["create"]))
+                self.assertNotIn("launcher", (output / "session.json").read_text())
+                self.assertEqual("launcher", client.configuration.access_token)
+                with patch.dict(os.environ, ASTRAFORM_EVALUATION_BINDING=json.dumps(pin | {"bindingRef": "shop-2"})):
+                    with self.assertRaisesRegex(ValueError, "original evaluation"):
+                        reserve(resume=True)
+                (output / "published.json").write_text("{}")
+                preflight.reset_mock()
+                self.assertEqual(session, reserve(resume=True))
+                preflight.assert_not_called()
+
+    def test_reader_runs_only_for_bound_customers_and_uses_a_separate_credential(self):
+        self.set_customers({"sam": {"persona": "Curious", "goal": "request-review"}})
+        self.save_profile("sam")
+        connection = runner.read(self.root / "runs/connection.json")
+        with patch.object(setup.subprocess, "call", return_value=0) as call, patch.dict(
+                os.environ, ASTRAFORM_OBSERVATION_TOKEN="reader", ASTRAFORM_EVALUATION_TOKEN="launcher"):
+            setup.refresh_tickets(connection, "all")
+            call.assert_not_called()
+            session = self.root / "runs/sam/session.json"
+            data = runner.read(session)
+            data["launch"]["evaluationBinding"] = {"bindingRef": "fixture"}
+            session.write_text(json.dumps(data))
+            self.assertTrue(setup.refresh_tickets(connection, "sam", required=True))
+            self.assertEqual("ticket-reader", call.call_args.args[0][-1])
+            self.assertNotIn("reader", call.call_args.args[0])
+            self.assertNotIn("ASTRAFORM_EVALUATION_TOKEN", call.call_args.kwargs["env"])
+            self.assertNotIn("RETAIL_LLM_API_KEY", call.call_args.kwargs["env"])
+            self.assertEqual("reader", call.call_args.kwargs["env"]["ASTRAFORM_OBSERVATION_TOKEN"])
+            _, customer = setup.compose_settings(connection, "run", "last-day")
+            self.assertNotIn("ASTRAFORM_OBSERVATION_TOKEN", customer)
+            with patch.dict(os.environ, ASTRAFORM_OBSERVATION_TOKEN="launcher"), self.assertRaises(ValueError):
+                setup.refresh_tickets(connection, "sam")
+
+    def test_only_inspect_older_receipts_and_require_both_checks_for_a_batch_pass(self):
+        self.set_customers({"lee": {"persona": "Curious", "goal": "register-return"}})
+        self.save_profile("lee")
+        with patch("sys.argv", ["init.py", "compare"]), redirect_stdout(StringIO()) as output:
+            self.assertIsNone(setup.main())
+        self.assertIn("INCOMPLETE", output.getvalue())
+        self.assertIn("REGISTERED", output.getvalue())
+        self.assertNotIn("PASS", output.getvalue())
+        unknown = ("UNKNOWN", "Incomplete evidence")
+        for checks in ((unknown, VERIFIED[1]), (VERIFIED[0], unknown)):
+            with self.subTest(checks=checks), redirect_stdout(StringIO()) as output, \
+                    patch.object(setup, "evaluate", return_value=checks):
+                self.assertEqual(1, setup.run_all(1))
+                self.assertIn("INCOMPLETE", output.getvalue())
+                self.assertNotIn("PASS", output.getvalue())
 
     def test_one_custom_customer_uses_the_native_sdk_and_the_same_session_on_resume(self):
         profile = "sam_01-" + "a" * 108
@@ -403,6 +585,7 @@ class RetailStarterTest(unittest.TestCase):
                     self.assertEqual(original, session)
 
     def test_batch_uses_all_100_configured_customers_and_compares_in_configuration_order(self):
+        self.enterContext(patch.object(setup, "evaluate", return_value=VERIFIED))
         profiles = {f"case-{i}": {"persona": f"Customer number {i}", "goal": "register-return"}
                     for i in reversed(range(100))}
         self.set_customers(profiles)
@@ -470,6 +653,7 @@ class RetailStarterTest(unittest.TestCase):
             send.assert_called_once()
 
     def test_original_connection_without_profile_snapshot_preserves_saved_customers(self):
+        self.set_customers({"avery": {"persona": "Practical", "goal": "register-return"}})
         runs = self.root / "runs"
         connection = runner.read(runs / "connection.json")
         del connection["profiles"], connection["lastDaySha256"], connection["customersSha256"]
@@ -481,6 +665,7 @@ class RetailStarterTest(unittest.TestCase):
             self.assertEqual("resume", send.call_args.args[0][-1])
 
     def test_run_all_overlaps_five_separate_customers_at_one_shop(self):
+        self.enterContext(patch.object(setup, "evaluate", return_value=VERIFIED))
         ready = Barrier(5, timeout=5)
 
         def launch(command, *, env, **streams):
@@ -506,6 +691,39 @@ class RetailStarterTest(unittest.TestCase):
             self.assertEqual(0, setup.run_all(5))
             start.assert_not_called()
             send.assert_not_called()
+
+    def test_each_bound_job_submits_its_ticket_before_the_next_slot_without_resubmitting_old_runs(self):
+        self.set_customers({name: {"persona": "Urgent", "goal": "request-review"}
+                            for name in ("old", "first", "last")})
+        calls = []
+        pin = self.root / "pin.json"
+        pin.write_text('{"bindingRef":"test-binding"}')
+
+        def save_bound(name, binding):
+            self.save_profile(name)
+            session = self.root / "runs" / name / "session.json"
+            data = runner.read(session)
+            data["launch"]["evaluationBinding"] = json.loads(binding)
+            session.write_text(json.dumps(data))
+
+        save_bound("old", pin.read_text())
+
+        def execute(command, env, **kwargs):
+            if command[-1] == "ticket-reader":
+                calls.append(("reader", env["CASE"]))
+                self.assertNotIn("ASTRAFORM_EVALUATION_TOKEN", env)
+            else:
+                calls.append(("customer", env["CASE"]))
+                self.assertNotIn("ASTRAFORM_OBSERVATION_TOKEN", env)
+                save_bound(env["CASE"], env["ASTRAFORM_EVALUATION_BINDING"])
+            return 0
+
+        with patch.dict(os.environ, ASTRAFORM_EVALUATION_BINDING_FILE=str(pin), ASTRAFORM_EVALUATION_TOKEN="launch",
+                        ASTRAFORM_OBSERVATION_TOKEN="reader"), patch.object(setup.subprocess, "run"), \
+                patch.object(setup.subprocess, "call", side_effect=execute), patch.object(setup, "compare", return_value=True):
+            self.assertEqual(0, setup.run_all(1))
+        self.assertEqual([("customer", "first"), ("reader", "first"),
+                          ("customer", "last"), ("reader", "last")], calls)
 
     def test_batch_limit_skips_saved_and_flags_incomplete_without_retrying(self):
         self.save_profile("avery", "ESCALATED")
@@ -575,6 +793,8 @@ class RetailStarterTest(unittest.TestCase):
             start.assert_not_called()
 
     def test_compare_uses_only_local_matching_reports_and_distinguishes_attempts(self):
+        self.set_customers({key: {"persona": key.title(), "goal": "register-return"}
+                            for key in ("avery", "taylor", "riley")})
         folder = self.root / "runs/taylor"
         report = {"customer": "Taylor", "runId": "example", "outcome": "ESCALATED", "status": "FAILED",
                   "ticket": "CASE-example",

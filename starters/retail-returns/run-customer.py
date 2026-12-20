@@ -33,19 +33,58 @@ def configure_customer(scenario, profile):
         raise ValueError("Use the original customer and goal")
     objective = scenario["objectives"][customer["goal"]]
     catalog = scenario["catalog"]
-    catalog["displayName"] = f"{profile.title()} — return request"
+    catalog["displayName"] = f"{profile.title()} — retail returns"
     catalog["description"] = objective["description"]
     draft = catalog["draft"]
     draft["role"] = customer["persona"]
+    # Personal circumstances belong to the customer, outside the shop's request facts.
+    if "situation" in customer:
+        draft["additionalInstructions"] += "\n\nYour situation: " + customer["situation"]
+    # Keep observations available after a follow-up, even if the customer hasn't mentioned them.
+    if customer.get("knowledge"):
+        draft["additionalInstructions"] += "\n\nWhat you know at the start:\n- " + "\n- ".join(customer["knowledge"])
     draft["goals"] = [objective["goal"]]
     draft["constraints"].extend(objective.get("constraints", []))
+    draft["constraints"].extend(customer.get("constraints", []))
     scenario["launch"]["facts"]["customerName"] = profile.title()
     conditions = scenario["launch"]["completionPolicy"]["partnerResponseConditions"]
     conditions.extend(objective["partnerResponseConditions"])
     return customer["goal"]
 
 
-def session_for(output, api, target, binding, resume, profile=""):
+def selected_evaluation():
+    raw = os.environ.get("ASTRAFORM_EVALUATION_BINDING")
+    if raw is None and "ASTRAFORM_EVALUATION_TOKEN" not in os.environ:
+        return None
+
+    if not raw or not os.getenv("ASTRAFORM_EVALUATION_TOKEN", "").strip():
+        raise ValueError("An installed binding and evaluation token are both required")
+    if "evaluation_binding" not in AgentJourneyLaunchRequest.model_fields:
+        raise ValueError("Use a customer image with Journey evaluation support")
+    binding = json.loads(raw, object_pairs_hook=unique_fields)
+    scenario = binding.get("scenario") if isinstance(binding, dict) else None
+    if not isinstance(scenario, dict) or scenario.get("id") != "retail-returns":
+        raise ValueError("Choose the installed retail-returns evaluation binding")
+    return binding
+
+
+def check_evaluation(client, launch):
+    """Confirm the exact SDK encoding and installed revision before any business writes."""
+    from astraform_platform_client.api.journey_evaluations_api import JourneyEvaluationsApi
+
+    expected = launch["evaluationBinding"]
+    probe = {**launch, "catalogAgentId": str(uuid4()), "catalogRevisionId": str(uuid4()),
+             "catalogDefinitionDigest": "sha256:" + "0" * 64}
+    if client.sanitize_for_serialization(AgentJourneyLaunchRequest.from_dict(probe)) != probe:
+        raise ValueError("The SDK cannot preserve the bound launch")
+    client.configuration.access_token = os.environ["ASTRAFORM_EVALUATION_TOKEN"]
+    installed = JourneyEvaluationsApi(client).get_journey_evaluation_binding(
+        expected["bindingRef"], _request_timeout=30.0)
+    if client.sanitize_for_serialization(installed) != expected:
+        raise ValueError("Installed evaluation differs from the selected revision")
+
+
+def session_for(output, api, target, binding, resume, profile="", *, client=None):
     path = output / "session.json"
     order = read((ROOT if profile else output) / "order.json")
     if profile:
@@ -62,21 +101,34 @@ def session_for(output, api, target, binding, resume, profile=""):
         raise ValueError("The order does not belong to this case")
     else:
         scenario = read(ROOT / "scenario.json")
+    scenario["catalog"]["draft"]["execution"]["modelBindingKey"] = binding
     # The local checker knows the shop fixture. Neither model receives this setting.
     tool = os.environ["RETAIL_RETURN_TOOL"] if profile else None
+    selected = selected_evaluation()
+    if "evaluationBinding" in scenario["launch"] or (selected and not profile):
+        raise ValueError("Select a customer and a separate installed evaluation binding")
     if resume:
         session = read(path)
+        if session["launch"].get("evaluationBinding") != selected:
+            raise ValueError("Restore the original evaluation selection before resuming")
         if profile and (session.get("objective", "register-return") != objective
-                        or session["create"]["draft"]["role"] != scenario["catalog"]["draft"]["role"]):
-            raise ValueError("Use the original customer and goal")
+                        or session["create"]["draft"] != scenario["catalog"]["draft"]):
+            raise ValueError("Use the original customer, situation and goal")
         if (session["apiBase"] != api or session["order"] != order
                 or session["launch"]["partnerTargetAgentKey"] != target
                 or session.get("returnTool") != tool
-                or session["launch"]["facts"]["customerName"] != scenario["launch"]["facts"]["customerName"]
+                or session["launch"]["facts"] != scenario["launch"]["facts"]
                 or session["create"]["draft"]["execution"]["modelBindingKey"] != binding):
             raise ValueError("Use the original order and deployment")
+        if selected and not (output / "launch.json").exists():
+            if (output / "published.json").exists():
+                # Let a potentially accepted launch replay against its saved pin.
+                client.configuration.access_token = os.environ["ASTRAFORM_EVALUATION_TOKEN"]
+            else:
+                check_evaluation(client, session["launch"])
         return session
-    scenario["catalog"]["draft"]["execution"]["modelBindingKey"] = binding
+    if scenario["launch"].get("domainId") != "retail-returns":
+        raise ValueError("Use the retail-returns domain for this starter")
     # Cover all permitted turns even when one local model request can take many minutes.
     policy = scenario["launch"]["completionPolicy"]
     # A failed return tool can prompt a second shop decision before the customer sees a reply.
@@ -89,10 +141,13 @@ def session_for(output, api, target, binding, resume, profile=""):
                    "requestId": str(uuid4())},
         "launch": {**scenario["launch"], "partnerTargetAgentKey": target, "requestId": str(uuid4())},
     }
+    if selected:
+        session["launch"]["evaluationBinding"] = selected
+        check_evaluation(client, session["launch"])
     if profile:
         session["returnTool"] = tool
         session["objective"] = objective
-    # Reserve both IDs before any network operation. Never overwrite an interrupted run.
+    # Reserve both IDs after the read-only preflight and before any writes.
     with path.open("x", encoding="utf-8") as file:
         json.dump(session, file, indent=2)
     return session
@@ -133,7 +188,7 @@ def launch(client, session, output):
 def unique_fields(pairs):
     fields = dict(pairs)
     if len(fields) != len(pairs):
-        raise ValueError("Ambiguous reply")
+        raise ValueError("Duplicate JSON field")
     return fields
 
 
@@ -192,9 +247,9 @@ def main(action):
     output = Path("/runs")
     api = os.environ["ASTRAFORM_API_BASE"]
     profile = os.getenv("CUSTOMER_PROFILE", "")
-    session = session_for(output, api, os.environ["SHOP_TARGET"], os.environ["MODEL_BINDING"],
-                          action == "resume", profile)
     with ApiClient(Configuration(host=api, retries=0)) as client:
+        session = session_for(output, api, os.environ["SHOP_TARGET"], os.environ["MODEL_BINDING"],
+                              action == "resume", profile, client=client)
         run_id = launch(client, session, output)
         customer = session["launch"]["facts"]["customerName"]
         print(f"{customer}’s run {run_id}")

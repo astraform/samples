@@ -43,6 +43,54 @@ class RetailPackagingTest(unittest.TestCase):
                                platform_release=self.configuration["platformRelease"])
             verify.assert_not_called()
 
+    def test_no_hidden_order_or_extra_contact_fields_in_profile_runs(self):
+        for name in ("scenario.json", "last-day.json"):
+            path = self.directory / retail.FILES[name]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / retail.FILES[name], path)
+        for change in ("binding", "schema", "facts", "unverified", "wrong purchase", "wrong policy", "missing proof"):
+            scenario = json.loads((ROOT / retail.FILES["last-day.json"]).read_text())
+            if change == "binding":
+                scenario["launch"]["completionPolicy"]["requestFactBindings"].append(
+                    {"requestPointer": "/orderId", "factPointer": "/orderId"})
+            elif change == "schema":
+                scenario["contactSchema"]["properties"]["orderId"] = {"type": "string"}
+            elif change == "unverified":
+                scenario["launch"]["completionPolicy"]["partnerResponseConditions"][-1]["oneOf"] = [1]
+            elif change in ("wrong purchase", "wrong policy", "missing proof"):
+                goal, pointer, value = {
+                    "wrong purchase": ("request-review", "/orderColour", "grey"),
+                    "wrong policy": ("check-postage", "/policyTopic", "REFUND_METHOD"),
+                    "missing proof": ("register-return", "/orderMatched", 1),
+                }[change]
+                rules = scenario["objectives"][goal]["partnerResponseConditions"]
+                next(rule for rule in rules if rule["pointer"] == pointer)["oneOf"] = [value]
+            else:
+                scenario["launch"]["facts"]["orderId"] = "hidden"
+            retail.write_json(path, scenario)
+            with self.subTest(change=change), patch.object(retail, "ROOT", self.directory), \
+                    patch.object(retail, "verify_images") as verify, self.assertRaisesRegex(ValueError, "last-day.json"):
+                retail.package("v0.0.0-local", self.images, self.directory / "out", local_verification=True)
+            verify.assert_not_called()
+
+    def test_missing_or_mismatched_domain_stops_packaging_before_image_checks(self):
+        for name in ("scenario.json", "last-day.json"):
+            path = self.directory / retail.FILES[name]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            original = json.loads((ROOT / retail.FILES[name]).read_text())
+            for wrong in (None, "banking"):
+                selected = json.loads(json.dumps(original))
+                if wrong is None:
+                    del selected["launch"]["domainId"]
+                else:
+                    selected["launch"]["domainId"] = wrong
+                retail.write_json(path, selected)
+                with self.subTest(name=name, wrong=wrong), patch.object(retail, "ROOT", self.directory), \
+                        patch.object(retail, "verify_images") as verify, self.assertRaisesRegex(ValueError, "domainId"):
+                    retail.package("v0.0.0-local", self.images, self.directory / "out", local_verification=True)
+                verify.assert_not_called()
+            retail.write_json(path, original)
+
     def test_rejects_early_completion_before_a_customer_can_follow_up(self):
         first = retail.FILES["scenario.json"]
         last = retail.FILES["last-day.json"]
@@ -134,9 +182,13 @@ class RetailPackagingTest(unittest.TestCase):
                              self.configuration["platformRelease"].removeprefix("v"))
             self.assertEqual(manifest["requiredPlatform"], {
                 "release": self.configuration["platformRelease"],
+                "domainId": "retail-returns",
                 "completionPolicy.requestFactBindingMode": "RESOLVE_TRUSTED",
                 "completionPolicy.requireCustomerFinish": True,
             })
+            configuration = json.loads(read("starter-config.json"))
+            for key in ("requiredCustomerSdkCapabilities", "requiredPlatformCapabilities"):
+                self.assertIn("domainId", configuration[key])
             self.assertNotIn("localVerificationOnly", manifest)
             self.assertEqual(json.loads(read("image-lock.json")), self.images)
             self.assertEqual(read("release.env").decode().strip(), "TOOLS_IMAGE=" + self.images["tools"])
@@ -145,8 +197,10 @@ class RetailPackagingTest(unittest.TestCase):
                              {f"{bundle}/{name}" for name in (
                                  "LICENSE", "NOTICE", "README.md", "RELEASE-NOTES.md", "bundle-manifest.json",
                                  "starter-config.json", "image-lock.json", "release.env", "compose.yaml",
-                                 "init.py", "starter.sh", "scenario.json", "order.json", "retailer.py",
-                                 "run-customer.py", "customer-run-evidence.py", "last-day.json", "customers.json", "outcomes.py")})
+                                 "init.py", "starter.sh", "scenario.json", "order.json", "lookup.py", "retailer.py",
+                                 "run-customer.py", "customer-run-evidence.py", "last-day.json", "customers.json",
+                                 "outcomes.py", "shop-records.py", "evaluation/evaluation.json",
+                                 "evaluation/previews.json", "evaluation/mappings.json")})
             for name, relative in retail.FILES.items():
                 self.assertEqual(read(name), (ROOT / relative).read_bytes(), name)
 

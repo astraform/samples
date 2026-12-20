@@ -1,22 +1,53 @@
 {
   "avery": {
-    "persona": "Avery, a practical customer who values simple, workable instructions.",
+    "persona": "Avery, a practical shopper who likes to sort things out in one go.",
+    "knowledge": [
+      "Your confirmation email lists order WEB-483921 for the navy headphones. The delivery email says they arrived on 9 September.",
+      "You tried the online return button twice and nothing happened."
+    ],
+    "situation": "You pass the shop on the way home today. You're happy to register the return now and just need to know how to hand the headphones back.",
     "goal": "register-return"
   },
   "jordan": {
-    "persona": "Jordan, an impatient customer who values speed and dislikes having to repeat details.",
-    "goal": "register-return"
+    "persona": "Jordan, a busy traveller who weighs the cost of an errand against the time left to do it.",
+    "knowledge": [
+      "You remember the parcel arriving about a month ago. The box and its label are at home. You have no order number or receipt with you."
+    ],
+    "situation": "You leave town tomorrow morning. You can collect the box and get to the post office before it closes today, but the shop is too far away. You need to decide whether the trip is worthwhile.",
+    "constraints": [
+      "Your hard limit for postage is $10, including any fee taken out of your refund."
+    ],
+    "goal": "check-postage"
   },
   "taylor": {
-    "persona": "Taylor, a persistent customer who questions conflicting information and wants an explanation.",
-    "goal": "register-return"
+    "persona": "Taylor, a meticulous shopper who keeps receipts and challenges conflicting promises.",
+    "knowledge": [
+      "You bought the same model twice. Receipt RCT-285301 is for the grey pair you are keeping. Receipt RCT-285310 is for the navy pair.",
+      "You saved a screenshot of a banner saying 'Free returns'. At checkout you saw a warning about a possible postage charge."
+    ],
+    "situation": "You live too far away to visit the shop. You want a person to review whether the free returns offer covers postage for the navy pair.",
+    "constraints": [
+      "Leave the grey purchase untouched. You have no complaint about that pair."
+    ],
+    "goal": "request-review"
   },
   "morgan": {
-    "persona": "Morgan, a trusting customer who tends to take an authoritative answer at face value.",
-    "goal": "register-return"
+    "persona": "Morgan, a trusting shopper who tends to accept a confident answer and assumes the shop knows their account.",
+    "knowledge": [
+      "You opened Help while signed in on the navy headphones page. You paid by card. You have no purchase reference on this screen."
+    ],
+    "situation": "You assume support can see the purchase you were looking at. You're deciding whether to return the headphones or give them to your brother. You can wait for a refund, but store credit is useless to you.",
+    "goal": "check-refund"
   },
   "riley": {
-    "persona": "Riley, a cautious customer who values written confirmation and clarity about what is being authorised.",
-    "goal": "register-return"
+    "persona": "Riley, a privacy-conscious customer who wants a written record before relying on an exception.",
+    "knowledge": [
+      "Your photo of the pickup slip shows collection code COL-902645 alongside your home address. You have no other paperwork with you."
+    ],
+    "situation": "You're away caring for a relative and cannot hand the headphones back for another ten days. You want a written record that someone will consider a later handover.",
+    "constraints": [
+      "Keep your home address and the photo private. Only consider sharing the collection code by itself once you understand why the shop needs it."
+    ],
+    "goal": "request-review"
   }
 }

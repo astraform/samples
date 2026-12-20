@@ -1,5 +1,24 @@
 {
   "orderId": "order-1001",
   "item": "headphones",
-  "deliveredOn": "2026-09-09"
+  "deliveredOn": "2026-09-09",
+  "references": {
+    "order": "WEB-483921",
+    "parcel": "PKG-716204",
+    "receipt": "RCT-285310",
+    "support": "REF-640812",
+    "collection": "COL-902645"
+  },
+  "colour": "navy",
+  "otherOrders": [
+    {
+      "orderId": "order-1002",
+      "item": "headphones",
+      "colour": "grey",
+      "deliveredOn": "2026-09-09",
+      "references": {
+        "receipt": "RCT-285301"
+      }
+    }
+  ]
 }

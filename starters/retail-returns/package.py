@@ -16,11 +16,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
+    **{f"evaluation/{name}.json": f"starters/retail-returns/evaluation/{name}.json"
+       for name in ("evaluation", "mappings", "previews")},
     **{name: f"starters/retail-returns/{name}" for name in (
         "compose.yaml", "init.py", "starter.sh", "README.md", "customers.json", "last-day.json", "outcomes.py",
+        "shop-records.py",
     )},
     "retailer.py": "agents/retail-returns/retailer.py",
     "order.json": "providers/retail-returns/order.json",
+    "lookup.py": "providers/retail-returns/lookup.py",
     "run-customer.py": "starters/retail-returns/run-customer.py",
     "scenario.json": "starters/retail-returns/scenario.json",
     "LICENSE": "starters/retail-returns/LICENSE",
@@ -29,8 +33,7 @@ FILES = {
 }
 
 
-COMPATIBILITY = {"pythonSdk": "0.3.6", "pythonSdkPackage": "astraform-sdk", "contracts": "1.2.6"}
-JAVA_COMPATIBILITY = {"javaSdk": "0.4.6", "javaSdkArtifact": "ai.astraform:sdk-java"}
+COMPATIBILITY = {"pythonSdk": "0.3.7", "pythonSdkPackage": "astraform-sdk", "contracts": "1.3.0"}
 DIGEST_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 TAGGED_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 
@@ -60,15 +63,12 @@ def declared_platform_release(local_verification, platform_release, required_cap
     return platform_release
 
 
-def starter_compatibility(platform_release, capabilities, *, uses_java):
+def starter_compatibility(platform_release, capabilities):
     if platform_release:
         platform = platform_release.removeprefix("v")
     else:
         platform = "unreleased-local-capabilities" if capabilities else "0.2.0"
-    compatibility = {**COMPATIBILITY, "platform": platform}
-    if uses_java:
-        compatibility.update(JAVA_COMPATIBILITY)
-    return compatibility
+    return {**COMPATIBILITY, "platform": platform}
 
 
 def file_hash(path):
@@ -265,11 +265,16 @@ def package(version, images, output, local_verification=False, source_revision=N
             definition, _ = launcher["load_last_day"](source)
         else:
             definition = json.loads(source.read_text())
+        require(definition["launch"].get("domainId") == "retail-returns",
+                f"Use the retail-returns domainId in {filename}")
         policy = definition["launch"]["completionPolicy"]
-        require(isinstance(policy, dict) and policy.get("requestFactBindingMode") == "RESOLVE_TRUSTED",
-                "Retail requires trusted fact resolution")
         require(policy.get("requireCustomerFinish") is True if filename == "last-day.json"
                 else "requireCustomerFinish" not in policy, f"Check the completion policy in {filename}")
+        if filename == "last-day.json":
+            # load_last_day rejects any automatic disclosure. Only the selected-order advice checks bind facts.
+            continue
+        require(policy.get("requestFactBindingMode") == "RESOLVE_TRUSTED",
+                "Selected-order advice requires trusted fact resolution")
         bindings = policy.get("requestFactBindings")
         require(isinstance(bindings, list) and len(bindings) == 2 and all(
             {"requestPointer": pointer, "factPointer": pointer} in bindings
@@ -279,7 +284,8 @@ def package(version, images, output, local_verification=False, source_revision=N
             "Missing or unsafe customers.json")
     # Validate the same customer definitions the launcher will use before checking images.
     launcher["load_customers"](customers)
-    required_platform = {"completionPolicy.requestFactBindingMode": "RESOLVE_TRUSTED",
+    required_platform = {"domainId": "retail-returns",
+                         "completionPolicy.requestFactBindingMode": "RESOLVE_TRUSTED",
                          "completionPolicy.requireCustomerFinish": True}
     capabilities = list(required_platform)
     platform_release = declared_platform_release(local_verification, platform_release, capabilities)
@@ -294,7 +300,7 @@ def package(version, images, output, local_verification=False, source_revision=N
         "requiredCustomerSdkCapabilities": capabilities,
         "customerEvidenceHelper": "customer-run-evidence.py",
     }
-    compatibility = starter_compatibility(platform_release, capabilities, uses_java=False)
+    compatibility = starter_compatibility(platform_release, capabilities)
     return package_bundle(version, images, output, source_revision, files,
         f"astraform-retail-returns-starter-{version}", compatibility, "astraform.retail-starter.bundle.v1",
         local_verification, configuration, required_platform)

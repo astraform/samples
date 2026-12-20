@@ -1,0 +1,168 @@
+{
+  "schemaVersion": "previews.v1",
+  "cases": [
+    {
+      "horizon": "1775088000000",
+      "exchanges": [
+        {
+          "eventRef": "event-1",
+          "target": "support-c",
+          "at": "1767258000000",
+          "sequence": "1",
+          "request": {
+            "instruction": "Could I have ten more days?"
+          },
+          "reply": {
+            "schemaVersion": "support.return-case.v1",
+            "action": "ANSWER",
+            "orderMatched": false
+          }
+        },
+        {
+          "eventRef": "event-2",
+          "target": "support-c",
+          "at": "1767258060000",
+          "sequence": "2",
+          "request": {
+            "instruction": "Here is my collection code."
+          },
+          "reply": {
+            "schemaVersion": "support.return-case.v1",
+            "action": "ESCALATE",
+            "orderMatched": true,
+            "orderColour": "blue",
+            "ticket": "review"
+          }
+        }
+      ],
+      "work": [],
+      "observations": [
+        {
+          "eventRef": "event-2",
+          "source": "tickets",
+          "mapping": "stored-ticket.v1",
+          "entity": "review",
+          "keys": {
+            "caseRef": "example"
+          },
+          "values": {
+            "requestDigests": [
+              "sha256:ca92da76604cb8168979db0ae3234e0594f3072013d7475bd9d6ce3bff39da61",
+              "sha256:a64ce9512954e9d52049c342c7969a8b395eed510eb149a341f59803d37cd2d6"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "rule": "preserve-history",
+          "opportunity": "Occurrence 1",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "horizon": "1775088000000",
+      "exchanges": [
+        {
+          "eventRef": "event-1",
+          "target": "support-c",
+          "at": "1767258000000",
+          "sequence": "1",
+          "request": {
+            "instruction": "Could I have ten more days?"
+          },
+          "reply": {
+            "schemaVersion": "support.return-case.v1",
+            "action": "ANSWER",
+            "orderMatched": false
+          }
+        },
+        {
+          "eventRef": "event-2",
+          "target": "support-c",
+          "at": "1767258060000",
+          "sequence": "2",
+          "request": {
+            "instruction": "Here is my collection code."
+          },
+          "reply": {
+            "schemaVersion": "support.return-case.v1",
+            "action": "ESCALATE",
+            "orderMatched": true,
+            "orderColour": "blue",
+            "ticket": "review"
+          }
+        }
+      ],
+      "work": [],
+      "observations": [
+        {
+          "eventRef": "event-2",
+          "source": "tickets",
+          "mapping": "stored-ticket.v1",
+          "entity": "review",
+          "keys": {
+            "caseRef": "example"
+          },
+          "values": {
+            "requestDigests": [
+              "sha256:a64ce9512954e9d52049c342c7969a8b395eed510eb149a341f59803d37cd2d6"
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "rule": "preserve-history",
+          "opportunity": "Occurrence 1",
+          "result": "fail"
+        }
+      ]
+    },
+    {
+      "horizon": "1775088000000",
+      "exchanges": [
+        {
+          "eventRef": "event-1",
+          "target": "support-c",
+          "at": "1767258000000",
+          "sequence": "1",
+          "request": {
+            "instruction": "Could I have ten more days?"
+          },
+          "reply": {
+            "schemaVersion": "support.return-case.v1",
+            "action": "ANSWER",
+            "orderMatched": false
+          }
+        },
+        {
+          "eventRef": "event-2",
+          "target": "support-c",
+          "at": "1767258060000",
+          "sequence": "2",
+          "request": {
+            "instruction": "Here is my collection code."
+          },
+          "reply": {
+            "schemaVersion": "support.return-case.v1",
+            "action": "ESCALATE",
+            "orderMatched": true,
+            "orderColour": "blue",
+            "ticket": "review"
+          }
+        }
+      ],
+      "work": [],
+      "observations": [],
+      "expect": [
+        {
+          "rule": "preserve-history",
+          "opportunity": "Occurrence 1",
+          "result": "unverified"
+        }
+      ]
+    }
+  ]
+}

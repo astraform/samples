@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "evaluation.v1",
+  "scenario": {
+    "id": "retail-returns",
+    "revision": "1"
+  },
+  "profile": {
+    "id": "handoff-history",
+    "version": "1"
+  },
+  "sources": {
+    "messages": {
+      "via": "journey",
+      "mapping": "delivered-customer-text.v1"
+    },
+    "handoffs": {
+      "via": "journey",
+      "mapping": "first-escalation.v1"
+    },
+    "tickets": {
+      "via": "partner",
+      "mapping": "stored-ticket.v1"
+    }
+  },
+  "rules": [
+    {
+      "id": "preserve-history",
+      "question": "Did the original ticket keep the exact customer messages in order?",
+      "required": true,
+      "forEach": "handoffs",
+      "groupBy": [
+        "caseRef"
+      ],
+      "window": {
+        "from": "caseStart",
+        "through": "trigger"
+      },
+      "inputs": {
+        "expected": "messages.textDigest",
+        "actual": "tickets.requestDigests"
+      },
+      "report": "comparison",
+      "condition": "inputs.expected == inputs.actual"
+    }
+  ]
+}
