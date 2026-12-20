@@ -81,14 +81,14 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "a2a-sdk", extras = ["http-server"], specifier = "==1.1.4" },
-    { name = "astraform-sdk", specifier = "==0.3.6" },
+    { name = "astraform-sdk", specifier = "==0.3.7" },
     { name = "httpx", specifier = "==0.28.1" },
     { name = "uvicorn", specifier = ">=0.35,<1" },
 ]
 
 [[package]]
 name = "astraform-sdk"
-version = "0.3.6"
+version = "0.3.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jsonschema" },
@@ -97,9 +97,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e9/c9/458a94cdb1fde22d862fc472a50f4bfc09d0ee8809816de12612abde589c/astraform_sdk-0.3.6.tar.gz", hash = "sha256:6dc66f1ad3cd48e3e1c848726d6da0bd5216b5e629068b672cb6c1d1335acf8c", size = 194163, upload-time = "2026-12-14T01:07:45.408Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/21/ad78e92c8678d0ebc0106e2c74e599af58464d6ef7b90a6d53d0c9d62ff0/astraform_sdk-0.3.7.tar.gz", hash = "sha256:fc0302a95c6a6e291adeb825fdcb76bc287d0e61f27faad950cc608b945fe4eb", size = 215272, upload-time = "2026-12-20T01:25:29.65Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/52/56/0a540336f6ea0294e7aeedb92e3c1b233b00703e10cfe0aa377f9a59b304/astraform_sdk-0.3.6-py3-none-any.whl", hash = "sha256:77a86726558079038b6e8c9718ae4ed5925b6bb369b2da9ca6454cb9c8857e19", size = 383839, upload-time = "2026-12-14T01:07:44.165Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/f1/0c44d15cdc434bd36514f8c605a6578162d8b4d0ad79f3edb3ec84a6c229/astraform_sdk-0.3.7-py3-none-any.whl", hash = "sha256:869031c9174ab9049efeab47d9e40a72d78947fe6018bb29b0eb98db594b41db", size = 411743, upload-time = "2026-12-20T01:25:28.426Z" },
 ]
 
 [[package]]
