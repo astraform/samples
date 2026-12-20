@@ -2,7 +2,13 @@ package ai.astraform.remote.domain.template;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ai.astraform.remote.domain.openapi.models.*;
+import ai.astraform.remote.domain.openapi.models.RemoteDomainAgentContext;
+import ai.astraform.remote.domain.openapi.models.RemoteDomainContext;
+import ai.astraform.remote.domain.openapi.models.RemoteDomainDueWorkItem;
+import ai.astraform.remote.domain.openapi.models.RemoteDomainExecuteWorkRequest;
+import ai.astraform.remote.domain.openapi.models.RemoteDomainExecuteWorkRequestAllOfPayload;
+import ai.astraform.remote.domain.openapi.models.RemoteDomainTurnContext;
+import ai.astraform.remote.domain.openapi.models.RemoteDomainTurnContextTimeWindow;
 import ai.astraform.remote.domain.sdk.RemoteDomainEnvelopeBuilder;
 import java.util.ArrayList;
 import java.util.List;

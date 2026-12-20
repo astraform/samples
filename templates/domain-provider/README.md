@@ -1,16 +1,16 @@
 # Domain provider template for Java and Spring
 
 Use this Spring Boot template to implement the `remote-domain.v1` lifecycle
-and a population catalog with the [Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.6).
+and a population catalog with the [Astraform SDK for Java](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.7).
 For a complete example, [choose a simulation](https://github.com/astraform/samples#choose-your-first-simulation).
 
 Use Java 21+ and Maven 3.9+. The template uses Spring Boot 4.1.1 and
 two Astraform packages.
 
-- `ai.astraform:sdk-java:0.4.6` at runtime, including the generated platform client.
-- `ai.astraform:conformance-java:0.4.6` in test scope.
+- `ai.astraform:sdk-java:0.4.7` at runtime, including the generated platform client.
+- `ai.astraform:conformance-java:0.4.7` in test scope.
 
-Both packages are published on Maven Central and use contracts 1.2.6.
+Both packages are published on Maven Central and use Contracts 1.3.0.
 The template uses Spring Boot’s public Maven parent and builds without
 a separate SDK or Platform checkout. See
 [SDK setup](https://github.com/astraform/samples/blob/main/docs/PLATFORM_PACKAGING.md#sdk-development).

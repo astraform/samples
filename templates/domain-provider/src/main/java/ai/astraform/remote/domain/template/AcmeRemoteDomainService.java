@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -225,7 +226,7 @@ public class AcmeRemoteDomainService implements RemoteDomainService {
         return values.stream()
                 .map(String::valueOf)
                 .filter(AcmeRemoteDomainService::hasText)
-                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private static String slug(String value) {
