@@ -4,9 +4,12 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -101,7 +105,7 @@ public class BankingAccountRepository {
                 }
                 return read(contextRef, subjectRef);
             });
-        } catch (org.springframework.dao.DuplicateKeyException conflict) {
+        } catch (DuplicateKeyException conflict) {
             // Concurrent seeding cannot overwrite another customer's account or mutate an existing seed.
             var existing = jdbc.queryForList("SELECT seed_request FROM payment_customer WHERE context_ref=? AND subject_ref=?",
                     String.class, contextRef, subjectRef);
@@ -140,7 +144,7 @@ public class BankingAccountRepository {
         if (statements.size() > 100) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "More than 100 statements match this month");
         }
-        java.util.Collections.reverse(statements);
+        Collections.reverse(statements);
         var view = new LinkedHashMap<String, Object>();
         view.put("contextRef", contextRef);
         view.put("subjectRef", subjectRef);
@@ -217,7 +221,7 @@ public class BankingAccountRepository {
             LocalDate end = date(statement.get("statementEndDate"));
             LocalDate due = date(statement.get("dueDate"));
             if (start.isAfter(end) || end.isAfter(due)
-                    || end.isAfter(java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneOffset.UTC).toLocalDate())) {
+                    || end.isAfter(Instant.ofEpochMilli(time).atZone(ZoneOffset.UTC).toLocalDate())) {
                 throw new IllegalArgumentException("Statement dates must be ordered and already closed at the seeded logical time");
             }
             if (!periods.add(new Period(account, start, end))) {

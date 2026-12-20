@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.web.server.ResponseStatusException;
@@ -102,7 +103,7 @@ class BankingAccountPersistenceTest {
             }
             assertThat((List<Map<String, Object>>) bank.read("history", "a").get("statements"))
                     .extracting(item -> item.get("billId"))
-                    .containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(89, 100)
+                    .containsExactlyElementsOf(IntStream.rangeClosed(89, 100)
                             .mapToObj(index -> "newer-" + index).toList());
             var mvc = MockMvcBuilders.standaloneSetup(new BankingAccountController(bank)).build();
             mvc.perform(get("/api/banking/v1/contexts/history/customers/a/accounts"))

@@ -283,7 +283,7 @@ runs are independent of the batch table. The first customer in the file
 is selected by default. Add `--profile ID` for another customer on a new
 launch or when preparing a Java scenario.
 
-The advice image contains a customer launcher with Python SDK 0.3.6.
+The advice image built from source includes the customer launcher and Python SDK 0.3.7.
 For a fresh run, choose an empty output directory and execute
 
 ```sh
@@ -323,20 +323,27 @@ starting again in a fresh directory. Keep all prior output for diagnosis.
 
 ## Use the Java customer SDK
 
-To have Java handle the customer and Journey operations, use this alternative
-in place of the launch command. It discovers the tool and seeds a bank
-context without creating a customer or launching a simulation.
+The Java SDK version in the Java bank bundle's manifest applies to this
+optional customer client. The bank itself provides the account API and MCP
+tool without the Astraform Java SDK.
+
+Instead of the usual launch command, prepare the scenario for Java. This
+command discovers the tool and seeds a bank context without creating a
+customer or launching a simulation.
 
 ```sh
-./starter.sh run --rm customer --prepare-only --output /runs/java-prepared
+./starter.sh run --rm customer --prepare-only --output /runs/java-preparation
 ```
 
-Follow the [Java client setup](https://astraform.ai/docs/starters/java-banking/#java-sdk-client)
-with JDK 21+, Maven and `ai.astraform:sdk-java:0.4.6`. Set `ASTRAFORM_API_BASE`
-to the deployment origin without `/api`. For `FirstSimulation launch SCENARIO OUTPUT`,
-use the absolute host path to `runs/java-prepared/prepared-scenario.json` and
-a separate Java output directory that does not yet exist. Preserve the Java
-output and use the client's inspect or resume commands after an interruption.
+Continue at **Prepare the Java SDK client** in the
+[Java client setup](https://astraform.ai/docs/starters/java-banking/#java-sdk-client)
+with JDK 21+ and Maven. Use the `runs/java-preparation/prepared-scenario.json`
+you just created. Before running `mvn compile`, set the `ai.astraform:sdk-java`
+dependency in the downloaded `pom.xml` to `0.4.7`.
+
+Set `ASTRAFORM_API_BASE` to the deployment origin without `/api`.
+Launch with a new Java output directory. Keep that directory and use
+the client's inspect or resume commands after an interruption.
 
 ## Stop and preserve data
 

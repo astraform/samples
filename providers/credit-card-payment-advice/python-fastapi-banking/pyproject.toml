@@ -20,7 +20,7 @@ description = "Credit card payment advice bank with read-only customer MCP tools
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-  "astraform-sdk[fastapi]==0.3.6",
+  "astraform-sdk[fastapi]==0.3.7",
   "fastapi>=0.115,<1.0",
   "uvicorn>=0.32,<1.0",
   "psycopg[binary,pool]>=3.2,<4",
