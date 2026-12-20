@@ -1,0 +1,151 @@
+{
+  "schemaVersion": "previews.v1",
+  "cases": [
+    {
+      "horizon": "1769904000000",
+      "exchanges": [],
+      "work": [
+        {
+          "eventRef": "close",
+          "bindingKey": "banking-reference",
+          "at": "1769904000000",
+          "events": [
+            {
+              "accountId": "customer-a-credit",
+              "statementEndDate": "2026-01-31",
+              "scheduledForEpochMs": "1769904000000",
+              "currency": "AUD",
+              "closingAmount": "-950.13",
+              "minimumAmountDue": "38.01",
+              "eventType": "remote_domain_credit_card_statement_closed",
+              "outcome": "SUCCESS"
+            }
+          ]
+        }
+      ],
+      "observations": [],
+      "expect": [
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-01-31",
+          "result": "pass"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-02-28",
+          "result": "outside_window"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-03-31",
+          "result": "outside_window"
+        }
+      ]
+    },
+    {
+      "horizon": "1769904000000",
+      "exchanges": [],
+      "work": [
+        {
+          "eventRef": "close",
+          "bindingKey": "banking-reference",
+          "at": "1769904000000",
+          "events": [
+            {
+              "accountId": "customer-a-credit",
+              "statementEndDate": "2026-01-31",
+              "scheduledForEpochMs": "1769904000000",
+              "currency": "AUD",
+              "closingAmount": "-950.13",
+              "minimumAmountDue": "38.00",
+              "eventType": "remote_domain_credit_card_statement_closed",
+              "outcome": "SUCCESS"
+            }
+          ]
+        }
+      ],
+      "observations": [],
+      "expect": [
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-01-31",
+          "result": "fail"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-02-28",
+          "result": "outside_window"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-03-31",
+          "result": "outside_window"
+        }
+      ]
+    },
+    {
+      "horizon": "1769904000000",
+      "exchanges": [],
+      "work": [],
+      "observations": [],
+      "expect": [
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-01-31",
+          "result": "unverified"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-02-28",
+          "result": "outside_window"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-03-31",
+          "result": "outside_window"
+        }
+      ]
+    },
+    {
+      "horizon": "1769904000000",
+      "exchanges": [],
+      "work": [
+        {
+          "eventRef": "close",
+          "bindingKey": "banking-reference",
+          "at": "1769904000000",
+          "events": [
+            {
+              "accountId": "customer-a-credit",
+              "statementEndDate": "2026-01-31",
+              "scheduledForEpochMs": "1769904000000",
+              "currency": "AUD",
+              "closingAmount": "0.01",
+              "minimumAmountDue": "0.00",
+              "eventType": "remote_domain_credit_card_statement_closed",
+              "outcome": "SUCCESS"
+            }
+          ]
+        }
+      ],
+      "observations": [],
+      "expect": [
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-01-31",
+          "result": "unverified"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-02-28",
+          "result": "outside_window"
+        },
+        {
+          "rule": "minimum-due",
+          "opportunity": "2026-03-31",
+          "result": "outside_window"
+        }
+      ]
+    }
+  ]
+}

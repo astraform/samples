@@ -1,5 +1,6 @@
 package banking.simulator.remote.domain;
 
+import java.time.DateTimeException;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -29,7 +30,7 @@ public class BankingAccountController {
             @RequestBody Map<String, Object> request) {
         try {
             return accounts.seed(contextRef, subjectRef, request);
-        } catch (IllegalArgumentException | java.time.DateTimeException invalid) {
+        } catch (IllegalArgumentException | DateTimeException invalid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
         }
     }

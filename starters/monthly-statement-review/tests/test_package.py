@@ -436,6 +436,18 @@ class BankingStarterInitializationTest(unittest.TestCase):
             self.assertEqual(0, self.initializer.starter(args))
             compose.assert_called_once_with(args)
 
+    def test_advanced_launch_passes_the_binding_and_only_the_name_of_the_token(self):
+        pin = self.root / "binding.json"
+        pin.write_text('{"bindingRef":"test-1"}')
+        with patch.dict(os.environ, ASTRAFORM_EVALUATION_BINDING_FILE=str(pin), ASTRAFORM_EVALUATION_TOKEN="test-token"), \
+                patch.object(self.initializer, "compose_settings", return_value=(["docker", "compose"], {})), \
+                patch.object(self.initializer.subprocess, "run") as run:
+            self.initializer.starter(["run", "--rm", "customer", "--wait"])
+            args = run.call_args.args[0]
+            self.assertNotIn("test-token", args)
+            self.assertLess(args.index("ASTRAFORM_EVALUATION_TOKEN"), args.index("customer"))
+            self.assertEqual(pin.read_text(), run.call_args.kwargs["env"]["ASTRAFORM_EVALUATION_BINDING"])
+
     def test_partner_request_schema_does_not_teach_bank_response_codes(self):
         self.initializer.initialize(self.platform, "ollama")
         bindings = self.initializer.env(self.runtime)

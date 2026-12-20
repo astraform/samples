@@ -30,10 +30,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -171,14 +175,14 @@ public class BankingRemoteDomainService implements RemoteDomainService {
         });
     }
 
-    private <T> T referenceCall(java.util.UUID requestId, String operation, java.util.function.Supplier<T> call) {
+    private <T> T referenceCall(UUID requestId, String operation, Supplier<T> call) {
         try {
             if (!enabled) throw new IllegalArgumentException("Enable the bank database and native simulation first");
             return call.get();
-        } catch (IllegalArgumentException | org.springframework.web.server.ResponseStatusException
-                | org.springframework.dao.DataIntegrityViolationException rejected) {
-            String message = rejected instanceof org.springframework.web.server.ResponseStatusException status
-                    ? status.getReason() : rejected instanceof org.springframework.dao.DataIntegrityViolationException
+        } catch (IllegalArgumentException | ResponseStatusException
+                | DataIntegrityViolationException rejected) {
+            String message = rejected instanceof ResponseStatusException status
+                    ? status.getReason() : rejected instanceof DataIntegrityViolationException
                     ? "Banking context or statement identity conflicts with committed records" : rejected.getMessage();
             throw RemoteDomainProtocolException.domainRejected(requestId, operation,
                     "banking_reference_rejected", message, Map.of());

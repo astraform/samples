@@ -137,6 +137,44 @@ def _load_scenario(path, profile, check_ins):
     return sample
 
 
+def selected_evaluation():
+    raw = os.environ.get("ASTRAFORM_EVALUATION_BINDING")
+    if raw is None and "ASTRAFORM_EVALUATION_TOKEN" not in os.environ:
+        return None
+
+    def unique(pairs):
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("Duplicate evaluation binding field")
+        return value
+
+    if not raw or not os.getenv("ASTRAFORM_EVALUATION_TOKEN", "").strip():
+        raise ValueError("An installed binding and evaluation token are both required")
+    if "evaluation_binding" not in AgentJourneyLaunchRequest.model_fields:
+        raise ValueError("Use a customer image with Journey evaluation support")
+    binding = json.loads(raw, object_pairs_hook=unique)
+    scenario = binding.get("scenario") if isinstance(binding, dict) else None
+    if not isinstance(scenario, dict) or scenario.get("id") != "monthly-statement-review":
+        raise ValueError("Choose the installed monthly-statement-review evaluation binding")
+    return binding
+
+
+def check_evaluation(client, launch):
+    """Confirm the exact SDK encoding and installed revision before any business writes."""
+    from astraform_platform_client.api.journey_evaluations_api import JourneyEvaluationsApi
+
+    expected = launch["evaluationBinding"]
+    probe = {**launch, "catalogAgentId": str(uuid4()), "catalogRevisionId": str(uuid4()),
+             "catalogDefinitionDigest": "sha256:" + "0" * 64}
+    if client.sanitize_for_serialization(AgentJourneyLaunchRequest.from_dict(probe)) != probe:
+        raise ValueError("The SDK cannot preserve the bound launch")
+    client.configuration.access_token = os.environ["ASTRAFORM_EVALUATION_TOKEN"]
+    installed = JourneyEvaluationsApi(client).get_journey_evaluation_binding(
+        expected["bindingRef"], _request_timeout=30.0)
+    if client.sanitize_for_serialization(installed) != expected:
+        raise ValueError("Installed evaluation differs from the selected revision")
+
+
 def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=None):
     if prepare_only and output is None:
         raise ValueError("--prepare-only requires --output")
@@ -148,6 +186,11 @@ def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=N
     sample_path = Path(os.environ.get("BANKING_SAMPLE_FILE", directory / "scenario.json"))
     sample = _load_scenario(sample_path, profile, check_ins)
     template = sample["launchRequestTemplate"]
+    selected = selected_evaluation()
+    if "evaluationBinding" in template or (selected and not sample["bankCustomerSeed"].get("quarterActivity")):
+        raise ValueError("Choose the quarterly scenario and a separate installed evaluation binding")
+    if selected:
+        template["evaluationBinding"] = selected
     if "domainId" in template:
         domain_id = template["domainId"]
         if type(domain_id) is not str or re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", domain_id) is None:
@@ -165,7 +208,7 @@ def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=N
         if encoded.get("domainId") != options.get("domainId"):
             raise ValueError(
                 "The selected Python SDK cannot preserve launch.domainId. "
-                "Install astraform-sdk==0.3.6 or a newer compatible release, "
+                "Install astraform-sdk==0.3.7 or a newer compatible release, "
                 "or deliberately omit domainId in a custom scenario; this launcher "
                 "refuses to remove or manually reinsert the configured value.")
     policy = sample["launchRequestTemplate"].get("completionPolicy", {})
@@ -177,7 +220,7 @@ def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=N
         if serialized.get("requireCustomerFinish") is not required_finish:
             raise ValueError(
                 "The selected Python SDK cannot preserve completionPolicy.requireCustomerFinish. "
-                "Install astraform-sdk==0.3.6 or a newer compatible release; "
+                "Install astraform-sdk==0.3.7 or a newer compatible release; "
                 "this launcher refuses to remove or change the configured value.")
     configured_tools = [tool for tool in sample["catalogDraftRequest"]["draft"]["tools"]
                         if tool.get("kind") == "MCP" and tool.get("toolName") == "get_customer_accounts"]
@@ -194,6 +237,8 @@ def launch(client, api, output, prepare_only=False, *, profile=None, check_ins=N
     catalog["requestId"] = str(uuid4())
     catalog["agentKey"] = "banking-customer-" + uuid4().hex[:12]
     sample["launchRequestTemplate"]["requestId"] = str(uuid4())
+    if selected:
+        check_evaluation(client, _bind_launch(template, context, subject))
     if output is not None:
         output.mkdir(parents=True, exist_ok=True)
         if any(output.iterdir()):
@@ -281,6 +326,10 @@ def resume_launch(client, api, output):
             raise ValueError("Saved request changed")
     except (KeyError, AttributeError, TypeError, ValueError, OSError):
         raise ValueError("Expected the original deployment and unchanged launch files in --output.") from None
+    if saved.get("evaluationBinding") != selected_evaluation():
+        raise ValueError("Restore the original evaluation selection before resuming")
+    if "evaluationBinding" in saved:
+        client.configuration.access_token = os.environ["ASTRAFORM_EVALUATION_TOKEN"]
     return _submit_launch(client, api, output, saved)
 
 

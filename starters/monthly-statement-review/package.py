@@ -16,15 +16,17 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
+    **{f"evaluation/{name}.json": f"starters/monthly-statement-review/evaluation/{name}.json"
+       for name in ("evaluation", "mappings", "previews")},
     **{name: f"starters/monthly-statement-review/{name}" for name in (
-        "compose.yaml", "init.py", "customers.py", "customers.json", "review.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
+        "compose.yaml", "init.py", "run-customer.py", "customers.py", "customers.json", "review.py", "starter.sh", "README.md", "LICENSE", "NOTICE",
         "models/gemini.env.example", "models/ollama.env.example",
     )},
     "bank-backend.input.schema.json": "agents/monthly-statement-review/bank-backend.input.schema.json",
     "scenario.json": "starters/monthly-statement-review/scenario.json",
 }
-COMPATIBILITY = {"pythonSdk": "0.3.6", "pythonSdkPackage": "astraform-sdk", "contracts": "1.2.6"}
-JAVA_COMPATIBILITY = {"javaSdk": "0.4.6", "javaSdkArtifact": "ai.astraform:sdk-java"}
+COMPATIBILITY = {"pythonSdk": "0.3.7", "pythonSdkPackage": "astraform-sdk", "contracts": "1.3.0"}
+JAVA_COMPATIBILITY = {"javaSdk": "0.4.7", "javaSdkArtifact": "ai.astraform:sdk-java"}
 IMAGE_VARIABLES = {"banking": "BANKING_IMAGE", "advice": "ADVICE_IMAGE", "postgres": "POSTGRES_IMAGE"}
 DIGEST_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 TAGGED_IMAGE = re.compile(r"[a-z0-9][a-z0-9._:/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")

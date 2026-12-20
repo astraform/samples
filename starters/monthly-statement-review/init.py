@@ -145,6 +145,22 @@ def initialize(platform, model=None):
     print("No services were started and no simulation was launched.")
 
 
+def evaluation_options(settings):
+    """Read the operator pin once per batch and pass only variable names to Compose."""
+    supplied = os.environ.get("ASTRAFORM_EVALUATION_BINDING_FILE")
+    token = os.environ.get("ASTRAFORM_EVALUATION_TOKEN")
+    if supplied is None and token is None:
+        return []
+    if not supplied or not token or not token.strip():
+        raise ValueError("Provide both the installed evaluation binding file and evaluation token")
+    data = Path(supplied).read_bytes()
+    if not 0 < len(data) <= 4096:
+        raise ValueError("Invalid evaluation binding file")
+    settings["ASTRAFORM_EVALUATION_BINDING"] = data.decode("utf-8")
+    settings["ASTRAFORM_EVALUATION_TOKEN"] = token
+    return ["-e", "ASTRAFORM_EVALUATION_BINDING", "-e", "ASTRAFORM_EVALUATION_TOKEN"]
+
+
 def compose_settings():
     images = env(ROOT / "release.env")
     local = env(ROOT / ".env")
@@ -166,6 +182,9 @@ def compose_settings():
 
 def compose(arguments):
     command, settings = compose_settings()
+    if arguments[:1] == ["run"] and "customer" in arguments:
+        index = arguments.index("customer")
+        arguments = [*arguments[:index], *evaluation_options(settings), *arguments[index:]]
     return subprocess.run([*command, *arguments], cwd=ROOT, env=settings).returncode
 
 
@@ -245,6 +264,7 @@ def run_customers(args, customers, connection):
     if (settings["COMPOSE_PROJECT_NAME"] != connection["starterProject"]
             or settings["ASTRAFORM_NETWORK"] != connection["project"] + "_default"):
         raise ValueError("Restore the original starter and Platform settings")
+    evaluation = evaluation_options(settings)
     resume = args.action == "resume"
     options = resume_options(runs / args.customer, customers[args.customer], settings) if resume else []
     if args.timeout is not None:
@@ -257,7 +277,7 @@ def run_customers(args, customers, connection):
         print(f"Starting {name}. See runs/{name}/launch.json for the run ID.", flush=True)
         (runs / name).mkdir(mode=0o700, exist_ok=True)
         env = dict(settings, MONTHLY_RUN_SUFFIX="/" + name)
-        job = [*command, "run", "--rm", "-T", "--no-deps"]
+        job = [*command, "run", "--rm", "-T", "--no-deps", *evaluation]
         if not resume:
             record = json.dumps({"id": name, **customers[name]}, ensure_ascii=True).replace("$", r"\u0024")
             env.update(BANKING_CUSTOMER_JSON=record, BANKING_SCENARIO_SHA256=connection["scenarioSha256"])

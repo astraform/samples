@@ -2,9 +2,11 @@ package banking.simulator.remote.domain;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
@@ -71,8 +73,8 @@ final class BankingProviderIdentity {
         digest.update(relativePath.replace('\\', '/').getBytes(StandardCharsets.UTF_8));
         digest.update((byte) 0);
         try (InputStream input = Files.newInputStream(file)) {
-            input.transferTo(new java.security.DigestOutputStream(
-                    java.io.OutputStream.nullOutputStream(), digest));
+            input.transferTo(new DigestOutputStream(
+                    OutputStream.nullOutputStream(), digest));
         }
         digest.update((byte) 0);
     }
@@ -84,8 +86,8 @@ final class BankingProviderIdentity {
             if (input == null) {
                 throw new IllegalStateException("Banking provider build identity could not be resolved");
             }
-            input.transferTo(new java.security.DigestOutputStream(
-                    java.io.OutputStream.nullOutputStream(), digest));
+            input.transferTo(new DigestOutputStream(
+                    OutputStream.nullOutputStream(), digest));
             return HexFormat.of().formatHex(digest.digest());
         } catch (IOException error) {
             throw new IllegalStateException("Banking provider build identity could not be resolved", error);

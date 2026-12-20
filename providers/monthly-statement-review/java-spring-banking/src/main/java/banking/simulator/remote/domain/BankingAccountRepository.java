@@ -3,6 +3,7 @@ package banking.simulator.remote.domain;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.annotation.PreDestroy;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -10,6 +11,9 @@ import java.time.ZoneOffset;
 import java.time.YearMonth;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.UUID;
 import java.util.function.Function;
@@ -21,8 +25,10 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -103,7 +109,7 @@ public class BankingAccountRepository {
         jdbc.execute("ALTER TABLE banking_statement ADD COLUMN IF NOT EXISTS statement_start_date VARCHAR(10)");
         jdbc.execute("ALTER TABLE banking_statement ADD COLUMN IF NOT EXISTS statement_end_date VARCHAR(10)");
         transactions.executeWithoutResult(status -> jdbc.query("SELECT context_ref,bill_id,statement_data FROM banking_statement WHERE statement_end_date IS NULL",
-                (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                (RowCallbackHandler) row -> {
                     var statement = mapper.readValue(row.getString("statement_data"), MAP);
                     jdbc.update("UPDATE banking_statement SET statement_start_date=?,statement_end_date=? WHERE context_ref=? AND bill_id=?",
                             statement.get("statementStartDate"), statement.get("statementEndDate"), row.getString("context_ref"), row.getString("bill_id"));
@@ -141,7 +147,7 @@ public class BankingAccountRepository {
                 }
                 return transactions.execute(readStatus -> resourceView(lockedResource(contextRef, subjectRef)));
             });
-        } catch (org.springframework.dao.DuplicateKeyException conflict) {
+        } catch (DuplicateKeyException conflict) {
             // Concurrent seeding cannot overwrite another customer's account or mutate an existing seed.
             var existing = jdbc.queryForList("SELECT seed_request FROM banking_customer WHERE context_ref=? AND subject_ref=?",
                     String.class, contextRef, subjectRef);
@@ -397,7 +403,7 @@ public class BankingAccountRepository {
                 : jdbc.query("SELECT statement_data FROM banking_statement WHERE context_ref=? AND subject_ref=? AND statement_end_date>=? AND statement_end_date<=? ORDER BY statement_end_date DESC,bill_id DESC LIMIT 101",
                         (rs, row) -> mapper.readValue(rs.getString(1), MAP), contextRef, subjectRef,
                         statementPeriod.atDay(1).toString(), statementPeriod.atEndOfMonth().toString());
-        java.util.Collections.reverse(statements);
+        Collections.reverse(statements);
         var contexts = jdbc.queryForList("SELECT metadata_json,configuration_json FROM banking_native_context WHERE context_ref=? AND subject_ref=?",
                 contextRef, subjectRef);
         return new Resource(contextRef, subjectRef, ((Number) rows.getFirst().get("version")).longValue(),
@@ -436,7 +442,7 @@ public class BankingAccountRepository {
         try {
             byte[] canonical = new JsonCanonicalizer(mapper.writeValueAsString(value)).getEncodedUTF8();
             return "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));
-        } catch (java.io.IOException | java.security.NoSuchAlgorithmException invalid) {
+        } catch (IOException | NoSuchAlgorithmException invalid) {
             throw new IllegalArgumentException("Invalid canonical banking request", invalid);
         }
     }
@@ -490,7 +496,7 @@ public class BankingAccountRepository {
                 || !normalizedAccounts.getFirst().get("productCode").toString().startsWith("CC"))) {
             throw new IllegalArgumentException("Quarter activity requires exactly one AUD credit card");
         }
-        Set<String> billIds = new java.util.HashSet<>();
+        Set<String> billIds = new HashSet<>();
         List<Map<String, Object>> normalizedStatements = new ArrayList<>();
         for (var statement : statements) {
             Set<String> fields = Set.of("billId", "accountId", "closingAmount", "minimumAmountDue", "currency", "statementStartDate", "statementEndDate", "dueDate");
@@ -507,7 +513,7 @@ public class BankingAccountRepository {
             LocalDate end = LocalDate.parse(String.valueOf(statement.get("statementEndDate")));
             LocalDate due = LocalDate.parse(String.valueOf(statement.get("dueDate")));
             if (start.isAfter(end) || end.isAfter(due)
-                    || end.isAfter(java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneOffset.UTC).toLocalDate())) {
+                    || end.isAfter(Instant.ofEpochMilli(time).atZone(ZoneOffset.UTC).toLocalDate())) {
                 throw new IllegalArgumentException("Statement dates must be ordered and already closed at the seeded logical time");
             }
             normalizedStatements.add(normalized);

@@ -30,7 +30,10 @@ Keep it on a private network and use fictional records only.
 Use a Linux, macOS or WSL shell with Docker Compose v2 and Python 3.10 or later.
 Build from source for the customer commands below. Earlier downloads
 include their own instructions.
-Extract a fresh [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
+For the default simulation, extract a fresh
+[Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
+If you want the [optional Dashboard check](#optional-dashboard-check-for-minimum-payments),
+choose a deployment with Journey Evaluations enabled before setup.
 Follow its guide to configure the customer model and embeddings. Leave Platform
 stopped while you connect the starter. Keep the model binding `local-customer`.
 
@@ -253,6 +256,39 @@ take a minute or more to load. Check `./starter.sh ps` and
 `./starter.sh logs --tail 100 bank advice`. Once the bank is healthy,
 repeat `./starter.sh up -d --wait` if needed. Health checks do not call a model.
 
+## Optional Dashboard check for minimum payments
+
+The customer image built from source includes Python SDK 0.3.7.
+Platform v0.5.2 does not provide Journey Evaluations. On that release,
+leave the evaluation variables unset and [review the quarter locally](#review-the-quarter).
+
+Before starting a new quarter, have the operator install the reviewed
+files in [evaluation/](evaluation/) under one binding reference. Obtain
+the approved binding JSON and a launch credential authorised to use that
+revision for the customer and its `periods` and `bills` sources. Supply
+`ASTRAFORM_EVALUATION_TOKEN` through your secret manager. Set the path in
+the same environment used to run the starter.
+
+The starter creates a new Catalog agent ID per customer. In an isolated
+starter deployment, ensure the launch grant covers newly created IDs.
+The binding check runs before seeding. A restriction on a future Catalog
+ID can still cause a launch to be denied after the bank context is seeded.
+
+```sh
+export ASTRAFORM_EVALUATION_BINDING_FILE="$HOME/statements-binding.json"
+```
+
+The launcher checks the complete revision before seeding the bank. Keep
+the same selection for an uncertain launch. The bank already returns
+statement evidence through its native provider. No additional upload is needed.
+
+Open the journey with read access to the evaluation and both sources.
+Each monthly check compares 4% of the reported closing debt, rounded
+half up to cents, with the bank's recorded minimum. A missing bill leaves
+that month unverified. The check does not establish whether the reported
+balance was correct or a payment was made. Use the local quarter review
+to examine those separate questions.
+
 ## Run one customer or the group
 
 From the starter directory, try one customer first. Replace `avery` with
@@ -379,20 +415,35 @@ launcher's exit code reports SDK operation success independently of the goal.
 
 ## Use the Java customer SDK
 
+The `FirstSimulation` walkthrough launches without an evaluation binding.
+The example client does not supply the credential required for a bound launch.
+Unset `ASTRAFORM_EVALUATION_BINDING_FILE` and `ASTRAFORM_EVALUATION_TOKEN`
+before preparing the scenario.
+
+For the [optional minimum payment check](#optional-dashboard-check-for-minimum-payments),
+use the starter’s Python launcher. If you write your own client with
+Java SDK 0.4.7, use `JourneyEvaluationsApi` to verify the full installed
+binding before seeding the account. Set `evaluationBinding` to that binding
+on the launch request. Pass the bearer token in the `Authorization` header
+for both calls.
+
 To have Java handle the customer and Journey operations, use this alternative
 in place of the launch command. It seeds a bank context and discovers the
 tool without creating a customer or launching a simulation.
 
 ```sh
-./starter.sh run --rm customer --prepare-only --output /runs/java-prepared
+./starter.sh run --rm customer --prepare-only --output /runs/java-preparation
 ```
 
-Follow the [Java client setup](https://astraform.ai/docs/starters/java-banking/#java-sdk-client)
-with JDK 21+, Maven and `ai.astraform:sdk-java:0.4.6`. Set `ASTRAFORM_API_BASE`
-to the deployment origin without `/api`. For `FirstSimulation launch SCENARIO OUTPUT`,
-use the absolute host path to `runs/java-prepared/prepared-scenario.json` and
-a separate Java output directory that does not yet exist. Preserve the Java
-output and use the client's inspect or resume commands after an interruption.
+Continue at **Prepare the Java SDK client** in the
+[Java client setup](https://astraform.ai/docs/starters/java-banking/#java-sdk-client)
+with JDK 21+ and Maven. Use the `runs/java-preparation/prepared-scenario.json`
+you just created. Before running `mvn compile`, set the `ai.astraform:sdk-java`
+dependency in the downloaded `pom.xml` to `0.4.7`.
+
+Set `ASTRAFORM_API_BASE` to the deployment origin without `/api`.
+Launch with a new Java output directory. Keep that directory and use
+the client's inspect or resume commands after an interruption.
 Use the same offline review command with the path to that run’s `evidence.zip`.
 
 ## Stop and preserve data

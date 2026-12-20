@@ -220,6 +220,37 @@ class CustomerLauncherTest(unittest.TestCase):
             catalog.assert_not_called()
             self.assertFalse(any(self.output.iterdir()))
 
+    def test_bound_quarter_preflights_before_bank_seed_and_keeps_the_pin_out_of_customer_inputs(self):
+        pin = dict(scenario=dict(id="monthly-statement-review", revision="1"),
+                   profile=dict(id="statement-policy", version="1"),
+                   profileDigest="sha256:" + "b" * 64, bindingRef="statements-4")
+        options = ["--prepare-only", "--output", str(self.output)]
+        with patch.dict(os.environ, ASTRAFORM_EVALUATION_TOKEN="launcher",
+                        ASTRAFORM_EVALUATION_BINDING=json.dumps(pin), BANKING_SAMPLE_FILE=str(DIRECTORY / "scenario.json")), \
+                patch.object(launcher, "bank_request", return_value={"seeded": True}) as bank, \
+                patch.object(launcher, "SimulationEventsApi") as events, patch.object(launcher, "AgentCatalogApi") as catalog:
+            with patch.object(launcher.AgentJourneyLaunchRequest, "model_fields", {}):
+                with self.assertRaisesRegex(ValueError, "customer image"):
+                    launcher.main(options)
+                bank.assert_not_called()
+            from astraform_platform_client.models.journey_evaluation_binding import JourneyEvaluationBinding
+            with patch("astraform_platform_client.api.journey_evaluations_api.JourneyEvaluationsApi.get_journey_evaluation_binding"
+                       ) as preflight:
+                preflight.return_value = JourneyEvaluationBinding.from_dict(pin | {"profileDigest": "sha256:" + "c" * 64})
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    launcher.main(options)
+                events.assert_not_called()
+                catalog.assert_not_called()
+                bank.assert_not_called()
+                preflight.return_value = JourneyEvaluationBinding.from_dict(pin)
+                events.return_value.inspect_public_customer_mcp_capabilities.return_value = document(self.prepare_capabilities())
+                self.assertEqual(0, launcher.main(options))
+                prepared = json.loads((self.output / "prepared-scenario.json").read_text())
+                self.assertEqual(pin, prepared["launch"]["evaluationBinding"])
+                self.assertNotIn("evaluationBinding", json.dumps(prepared["catalog"]))
+                self.assertNotIn("evaluationBinding", json.dumps(bank.call_args.args[2]))
+                self.assertNotIn("launcher", (self.output / "session.json").read_text())
+
     def test_prepare_only_emits_java_scenario_with_exact_grants_and_no_catalog_or_journey_writes(self):
         sample = legacy_scenario()
         sample['catalogDraftRequest']['draft']['tools'][0]['maxCalls'] = 3

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "evaluation.v1",
+  "scenario": {
+    "id": "monthly-statement-review",
+    "revision": "1"
+  },
+  "profile": {
+    "id": "statement-policy",
+    "version": "1"
+  },
+  "sources": {
+    "periods": {
+      "via": "schedule",
+      "mapping": "card-periods.v1"
+    },
+    "bills": {
+      "via": "journey",
+      "mapping": "statement-closed.v1"
+    }
+  },
+  "rules": [
+    {
+      "id": "minimum-due",
+      "question": "Does the minimum match the reported closing debt?",
+      "required": true,
+      "parameters": {
+        "rateBasisPoints": {
+          "type": "int",
+          "unit": "basisPoints",
+          "value": "400"
+        }
+      },
+      "forEach": "periods",
+      "groupBy": [
+        "accountRef",
+        "periodEnd"
+      ],
+      "window": {
+        "effectiveAt": "scheduledClose",
+        "observeThrough": "runHorizon"
+      },
+      "inputs": {
+        "closingCents": "bills.closingAmount",
+        "dueCents": "bills.minimumAmountDue"
+      },
+      "report": "comparison",
+      "condition": "((-inputs.closingCents * parameters.rateBasisPoints + 5000) / 10000) == inputs.dueCents"
+    }
+  ]
+}

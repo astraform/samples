@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "mappings.v1",
+  "sources": {
+    "card-periods.v1": {
+      "kind": "schedule",
+      "keys": {
+        "accountRef": "/accountRef",
+        "periodEnd": "/periodEnd"
+      },
+      "rows": [
+        {
+          "accountRef": "customer-a-credit",
+          "periodEnd": "2026-01-31",
+          "scheduledClose": "1769904000000",
+          "label": "2026-01-31"
+        },
+        {
+          "accountRef": "customer-a-credit",
+          "periodEnd": "2026-02-28",
+          "scheduledClose": "1772323200000",
+          "label": "2026-02-28"
+        },
+        {
+          "accountRef": "customer-a-credit",
+          "periodEnd": "2026-03-31",
+          "scheduledClose": "1775001600000",
+          "label": "2026-03-31"
+        }
+      ],
+      "cardinality": "single",
+      "fields": {}
+    },
+    "statement-closed.v1": {
+      "kind": "work",
+      "bindingKey": "banking-reference",
+      "eventType": "remote_domain_credit_card_statement_closed",
+      "effectiveAt": "/scheduledForEpochMs",
+      "keys": {
+        "accountRef": "/accountId",
+        "periodEnd": "/statementEndDate"
+      },
+      "cardinality": "single",
+      "fields": {
+        "closingAmount": {
+          "type": "minorUnits",
+          "path": "/closingAmount",
+          "currency": "AUD",
+          "scale": 2,
+          "sign": "negative"
+        },
+        "minimumAmountDue": {
+          "type": "minorUnits",
+          "path": "/minimumAmountDue",
+          "currency": "AUD",
+          "scale": 2,
+          "sign": "nonnegative"
+        }
+      }
+    }
+  }
+}

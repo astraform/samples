@@ -51,7 +51,7 @@ The volume retains your records.
 ## Follow the billing cycle
 
 The starter seeds a fresh customer context and uses the SDK’s
-[reference state profile](https://github.com/astraform/contracts/blob/v1.2.6/remote-domain/v1/profiles/native-reference-state/README.md).
+[reference state profile](https://github.com/astraform/contracts/blob/v1.3.0/remote-domain/v1/profiles/native-reference-state/README.md).
 The bank closes the previous calendar month on 1 February, 1 March and
 1 April 2026 as the simulation advances. At each `credit_card_statement_close`,
 only credit cards with at least one cent of debt after rounding receive a

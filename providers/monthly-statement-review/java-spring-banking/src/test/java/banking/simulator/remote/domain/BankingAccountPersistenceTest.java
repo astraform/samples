@@ -20,8 +20,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ai.astraform.remote.domain.openapi.models.RemoteDomainPrepareRequest;
 import ai.astraform.remote.domain.openapi.models.RemoteDomainSystemWorkWindowRequest;
 import ai.astraform.remote.domain.openapi.models.RemoteDomainOpaqueState;
+import ai.astraform.remote.domain.sdk.RemoteDomainProtocolException;
 import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.web.server.ResponseStatusException;
@@ -79,7 +81,7 @@ class BankingAccountPersistenceTest {
         assertThat(preparedObservation.path("nextStatementAtUtc").asText()).isEqualTo("2026-02-01T00:00:00Z");
         assertThat(mapper.writeValueAsString(prepared.getResult().getProjection())).doesNotContain("a-account", "-1200");
         assertThatThrownBy(() -> service.prepare(prepare(mapper, "events", "a", "competing", start)))
-                .isInstanceOf(ai.astraform.remote.domain.sdk.RemoteDomainProtocolException.class);
+                .isInstanceOf(RemoteDomainProtocolException.class);
         var firstRequest = window(mapper, prepared.getNextState(), february);
         var first = service.executeDomainSystemWorkWindow(firstRequest);
         assertThat(mapper.valueToTree(first.getResult().getProjection())
@@ -123,10 +125,10 @@ class BankingAccountPersistenceTest {
             assertThat(restarted.read("events", "a", guard(second.getNextState()))).isEqualTo(expected);
             firstRequest.getPayload().getTimeWindow().setCurrentTimeEpochMs(february + 1);
             assertThatThrownBy(() -> recovered.executeDomainSystemWorkWindow(firstRequest))
-                    .isInstanceOf(ai.astraform.remote.domain.sdk.RemoteDomainProtocolException.class);
+                    .isInstanceOf(RemoteDomainProtocolException.class);
             var expired = window(mapper, second.getNextState(), Instant.parse("2026-04-01T00:00:00Z").toEpochMilli());
             expired.setSentAtEpochMs(1L); expired.setDeadlineEpochMs(2L);
-            assertThatThrownBy(() -> recovered.executeDomainSystemWorkWindow(expired)).isInstanceOf(ai.astraform.remote.domain.sdk.RemoteDomainProtocolException.class);
+            assertThatThrownBy(() -> recovered.executeDomainSystemWorkWindow(expired)).isInstanceOf(RemoteDomainProtocolException.class);
             assertThat(restarted.read("events", "a", guard(second.getNextState()))).isEqualTo(expected);
         } finally { restarted.close(); }
     }
@@ -225,7 +227,7 @@ class BankingAccountPersistenceTest {
             }
             assertThat((List<Map<String, Object>>) bank.read("history", "a").get("statements"))
                     .extracting(item -> item.get("billId"))
-                    .containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(89, 100)
+                    .containsExactlyElementsOf(IntStream.rangeClosed(89, 100)
                             .mapToObj(index -> "newer-" + index).toList());
             var mvc = MockMvcBuilders.standaloneSetup(new BankingAccountController(bank)).build();
             mvc.perform(get("/api/banking/v1/contexts/history/customers/a/accounts"))

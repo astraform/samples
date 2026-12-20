@@ -10,6 +10,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -66,19 +68,19 @@ class BankingCustomerMcpTest {
 
     @Test
     void ownedMcpAndPartnerReadsUseExactCommittedVersionAndTime() throws Exception {
-        long start = java.time.Instant.parse("2026-01-15T00:00:00Z").toEpochMilli();
-        var seed = new java.util.LinkedHashMap<>(BankingAccountPersistenceTest.seed("guarded-account", "3000"));
+        long start = Instant.parse("2026-01-15T00:00:00Z").toEpochMilli();
+        var seed = new LinkedHashMap<>(BankingAccountPersistenceTest.seed("guarded-account", "3000"));
         seed.put("logicalTimeEpochMs", start); seed.put("statements", List.of());
         bank.seed("guarded", "customer", seed);
         var prepared = service.prepare(BankingAccountPersistenceTest.prepare(mapper, "guarded", "customer", "guarded-native", start));
         var response = service.executeDomainSystemWorkWindow(BankingAccountPersistenceTest.window(mapper, prepared.getNextState(),
-                java.time.Instant.parse("2026-02-01T00:00:00Z").toEpochMilli()));
+                Instant.parse("2026-02-01T00:00:00Z").toEpochMilli()));
         var guard = BankingAccountPersistenceTest.guard(response.getNextState());
         String origin = "http://127.0.0.1:" + port;
         try (var client = McpClient.sync(HttpClientStreamableHttpTransport.builder(origin).endpoint("/mcp").build())
                 .requestTimeout(Duration.ofSeconds(10)).build()) {
             client.initialize();
-            var context = new java.util.LinkedHashMap<String, Object>(Map.of("contextRef", "guarded", "subjectRef", "customer", "readContext", guard));
+            var context = new LinkedHashMap<String, Object>(Map.of("contextRef", "guarded", "subjectRef", "customer", "readContext", guard));
             var result = client.callTool(new McpSchema.CallToolRequest("get_customer_accounts", Map.of(), Map.of("astraform.customerContext", context)));
             assertThat(result.isError()).isFalse();
             var partner = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(origin +

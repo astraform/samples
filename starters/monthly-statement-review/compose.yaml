@@ -77,6 +77,12 @@ services:
       BANKING_PARTNER_TARGET_AGENT_KEY: banking-advice
     volumes:
       - type: bind
+        source: ./run-customer.py
+        target: /app/run-customer.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: ./scenario.json
         target: /scenario.json
         read_only: true
