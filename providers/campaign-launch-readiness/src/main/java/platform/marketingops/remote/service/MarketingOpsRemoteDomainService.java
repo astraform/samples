@@ -11,6 +11,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -395,7 +397,7 @@ public class MarketingOpsRemoteDomainService {
         if (state.recurringActions().size() > MAX_NATIVE_WORK || state.pendingApprovals().size() > MAX_NATIVE_WORK) {
             throw new IllegalArgumentException("Native marketing state exceeds the configured work bound");
         }
-        Set<String> identities = new java.util.HashSet<>();
+        Set<String> identities = new HashSet<>();
         for (int index = 0; index < state.recurringActions().size(); index++) {
             MarketingOpsRecurringAction action = state.recurringActions().get(index);
             if (!"DAILY".equals(action.frequency()) || !Set.of("TASK", "ACTION").contains(action.actionType())
@@ -487,7 +489,7 @@ public class MarketingOpsRemoteDomainService {
     private RemoteDomainSystemWorkWindowResult nativeWorkResult(long previous, long through,
             List<RemoteDomainDueWorkItem> due, List<Map<String, Object>> evidence) {
         var result = new RemoteDomainSystemWorkWindowResult(previous, through, due.size(), due.size());
-        result.setWorkResults(java.util.stream.IntStream.range(0, due.size()).mapToObj(index -> {
+        result.setWorkResults(IntStream.range(0, due.size()).mapToObj(index -> {
             var item = due.get(index);
             return new RemoteDomainSystemWorkResult(item.getWorkId(), item.getWorkType().toLowerCase(Locale.ROOT),
                     RemoteDomainSystemWorkResult.OutcomeEnum.APPLIED).occurrenceKey(item.getOccurrenceKey())

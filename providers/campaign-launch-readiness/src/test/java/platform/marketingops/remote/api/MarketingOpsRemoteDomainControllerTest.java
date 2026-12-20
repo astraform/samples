@@ -2,12 +2,15 @@ package platform.marketingops.remote.api;
 
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import platform.marketingops.remote.service.MarketingOpsRemoteDomainService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -182,7 +185,7 @@ class MarketingOpsRemoteDomainControllerTest {
     @Test
     void prepare_withoutDomainConfig_fallsBackToLegacyPersonaHints() throws Exception {
         RemoteDomainPrepareRequest prepareRequest = prepareRequest("Fallback Avery", futureEpochMs(60_000));
-        prepareRequest.getPayload().setPersonaConfiguration(new java.util.LinkedHashMap<>(Map.of(
+        prepareRequest.getPayload().setPersonaConfiguration(new LinkedHashMap<>(Map.of(
                 "personaName", "Fallback Avery",
                 "traits", List.of("segment:creative-review", "external-escalation"),
                 "goals", List.of(Map.of("goalId", "creative-q4-launch")))));
@@ -322,8 +325,8 @@ class MarketingOpsRemoteDomainControllerTest {
             schedule.put("payload", Map.of("actionType", "ESCALATE", "reviewFinding", finding));
             return List.of(schedule);
         }).toList();
-        for (Object schedules : java.util.stream.Stream.concat(
-                java.util.stream.Stream.of("not-an-array", List.of("not-an-object"), List.of(monthly),
+        for (Object schedules : Stream.concat(
+                Stream.of("not-an-array", List.of("not-an-object"), List.of(monthly),
                         List.of(submillisecond), List.of(malformedPayload), List.of(nativeSchedule("review", "task", "PROMPT"))),
                 invalidFindings.stream()).toList()) {
             var invalid = nativePrepare(start, start + 86_400_000L, List.of());
@@ -396,7 +399,7 @@ class MarketingOpsRemoteDomainControllerTest {
         long start = Instant.parse("2020-01-01T09:00:00Z").toEpochMilli();
         JsonNode prepared = nativePost("prepare", nativePrepare(start, start + 60_000, List.of()));
         var historical = prepared.deepCopy();
-        ((tools.jackson.databind.node.ObjectNode) historical.at("/nextState/data")).remove("selectedReview");
+        ((ObjectNode) historical.at("/nextState/data")).remove("selectedReview");
         var saved = objectMapper.treeToValue(historical.get("nextState"), RemoteDomainOpaqueState.class);
         JsonNode status = nativePost("status", statusRequest(saved, futureEpochMs(60_000)));
         JsonNode selected = status.at("/result/projection/statusView/selectedReview");
@@ -524,12 +527,12 @@ class MarketingOpsRemoteDomainControllerTest {
         request.getAgent().setConversationId("conv-42");
         request.getAgent().setInteractionMode("HYBRID");
         request.getAgent().setAgentType("Customer");
-        request.getAgent().setTraits(new java.util.ArrayList<>(List.of(
+        request.getAgent().setTraits(new ArrayList<>(List.of(
                 "cross-functional",
                 "launch-focused",
                 "segment:campaign-ops")));
         RemoteDomainPrepareRequestAllOfPayload payload = new RemoteDomainPrepareRequestAllOfPayload();
-        payload.setPersonaConfiguration(new java.util.LinkedHashMap<>(Map.of(
+        payload.setPersonaConfiguration(new LinkedHashMap<>(Map.of(
                 "personaName", personaName,
                 "traits", List.of("cross-functional", "launch-focused", "segment:campaign-ops"),
                 "domainConfig", Map.of(
@@ -567,7 +570,7 @@ class MarketingOpsRemoteDomainControllerTest {
         request.setState(state);
 
         RemoteDomainTurnContextTimeWindow timeWindow = new RemoteDomainTurnContextTimeWindow(now - 60_000, now);
-        RemoteDomainTurnContext turnContext = new RemoteDomainTurnContext(timeWindow, new java.util.ArrayList<>());
+        RemoteDomainTurnContext turnContext = new RemoteDomainTurnContext(timeWindow, new ArrayList<>());
         RemoteDomainDueWorkItem dueWork = new RemoteDomainDueWorkItem(
                 "work-1",
                 "SCHEDULED_ACTION",
@@ -575,10 +578,10 @@ class MarketingOpsRemoteDomainControllerTest {
                 now,
                 1);
         dueWork.setDescription("Launch readiness sweep");
-        dueWork.setPayload(new java.util.LinkedHashMap<>(Map.of(
+        dueWork.setPayload(new LinkedHashMap<>(Map.of(
                 "actionType", "RUN_READINESS_CHECK",
                 "campaignId", "launch-without-slippage")));
-        turnContext.setDueWork(new java.util.ArrayList<>(List.of(dueWork)));
+        turnContext.setDueWork(new ArrayList<>(List.of(dueWork)));
 
         RemoteDomainExecuteWorkRequestAllOfPayload payload = new RemoteDomainExecuteWorkRequestAllOfPayload(turnContext);
         request.setPayload(payload);
@@ -599,13 +602,13 @@ class MarketingOpsRemoteDomainControllerTest {
                 now,
                 1);
         dueWork.setDescription("Tool call " + toolName);
-        dueWork.setPayload(new java.util.LinkedHashMap<>(Map.of(
+        dueWork.setPayload(new LinkedHashMap<>(Map.of(
                 "kind", "tool-call",
                 "toolName", toolName,
                 "arguments", arguments)));
         RemoteDomainTurnContext turnContext = new RemoteDomainTurnContext(
                 new RemoteDomainTurnContextTimeWindow(now - 1_000, now),
-                new java.util.ArrayList<>(List.of(dueWork)));
+                new ArrayList<>(List.of(dueWork)));
         request.setPayload(new RemoteDomainExecuteWorkRequestAllOfPayload(turnContext));
         return request;
     }

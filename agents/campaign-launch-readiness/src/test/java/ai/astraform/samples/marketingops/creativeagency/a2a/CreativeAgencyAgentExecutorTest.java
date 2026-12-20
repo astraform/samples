@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -90,7 +91,7 @@ class CreativeAgencyAgentExecutorTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Part<?>>> parts = ArgumentCaptor.forClass(List.class);
-        verify(emitter).newAgentMessage(parts.capture(), org.mockito.ArgumentMatchers.eq(reply.metadata()));
+        verify(emitter).newAgentMessage(parts.capture(), eq(reply.metadata()));
         String text = ((TextPart) parts.getValue().getFirst()).text();
         if (format == CreativeAgencyA2aProperties.ResponseFormat.TEXT) {
             assertThat(text).isEqualTo(reply.responseText());

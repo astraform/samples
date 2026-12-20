@@ -42,10 +42,10 @@ running the Java services directly and customizing the Python SDK launcher.
 
 ## Compatibility
 
-The provider uses `ai.astraform:sdk-java:0.4.6` and the customer launcher uses
-`astraform-sdk==0.3.6`, with contracts 1.2.6. The provider implements
-`remote-domain.v1`. Check `bundle-manifest.json` and `image-lock.json` in
-your unpacked starter for its exact requirements.
+In a source build, the provider uses `ai.astraform:sdk-java:0.4.7` and the
+customer launcher uses `astraform-sdk==0.3.7`. Both use Contracts 1.3.0.
+The provider implements `remote-domain.v1`. For a downloaded starter, check
+`bundle-manifest.json` and `image-lock.json` for its versions and images.
 
 The authored templates require a platform implementing both
 `completionPolicy.requireCustomerFinish` and

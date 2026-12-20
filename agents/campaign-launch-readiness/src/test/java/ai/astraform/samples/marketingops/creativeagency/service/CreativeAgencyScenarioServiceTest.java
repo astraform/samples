@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -79,7 +80,7 @@ class CreativeAgencyScenarioServiceTest {
 
     @Test
     void followUpReceivesTheActualBoundedCustomerAndAgencyExchanges() {
-        var requests = new java.util.ArrayList<CreativeAgencyResponseGenerator.GenerationRequest>();
+        var requests = new ArrayList<CreativeAgencyResponseGenerator.GenerationRequest>();
         var deterministic = new DeterministicCreativeAgencyResponseGenerator();
         var service = new CreativeAgencyScenarioService(new CreativeAgencyConversationStore(), request -> {
             requests.add(request);

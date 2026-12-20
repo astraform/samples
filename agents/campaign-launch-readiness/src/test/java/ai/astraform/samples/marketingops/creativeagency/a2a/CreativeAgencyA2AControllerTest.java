@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -81,9 +84,9 @@ class CreativeAgencyA2AControllerTest {
                 .andExpect(jsonPath("$.result.task.id").exists())
                 .andExpect(jsonPath("$.result.task.status.state").value("TASK_STATE_COMPLETED"))
                 .andExpect(jsonPath("$.result.task.status.message.parts[0].text")
-                        .value(org.hamcrest.Matchers.containsString("Decision: REVISE")))
+                        .value(containsString("Decision: REVISE")))
                 .andExpect(jsonPath("$.result.task.status.message.parts[0].text").value(
-                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Model narrative"))))
+                        not(containsString("Model narrative"))))
                 .andExpect(jsonPath("$.result.task.status.message.metadata.scenario").value("creative-rework"))
                 .andExpect(jsonPath("$.result.task.status.message.metadata.generationProvider").value("deterministic"))
                 .andExpect(jsonPath("$.result.task.status.message.metadata.generationFallback").value(false))
@@ -103,22 +106,22 @@ class CreativeAgencyA2AControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.task.status.state").value("TASK_STATE_COMPLETED"))
                 .andExpect(jsonPath("$.result.task.status.message.parts[0].text")
-                        .value(org.hamcrest.Matchers.containsString("Scenario: launch-blocker")))
+                        .value(containsString("Scenario: launch-blocker")))
                 .andExpect(jsonPath("$.result.task.status.message.parts[0].text")
-                        .value(org.hamcrest.Matchers.containsString("Decision: ESCALATE")));
+                        .value(containsString("Decision: ESCALATE")));
     }
 
     @Test
     void usesConfiguredProductionA2aTimeoutsInsteadOfTestFactoryDefaults() {
-        org.assertj.core.api.Assertions.assertThat(requestHandler)
+        assertThat(requestHandler)
                 .isInstanceOf(DefaultRequestHandler.class);
-        org.assertj.core.api.Assertions.assertThat(
+        assertThat(
                         ReflectionTestUtils.getField(requestHandler, "agentCompletionTimeoutSeconds"))
                 .isEqualTo(28);
-        org.assertj.core.api.Assertions.assertThat(
+        assertThat(
                         ReflectionTestUtils.getField(requestHandler, "consumptionCompletionTimeoutSeconds"))
                 .isEqualTo(5);
-        org.assertj.core.api.Assertions.assertThat(
+        assertThat(
                         ReflectionTestUtils.getField(requestHandler, "reconciliationTimeoutSeconds"))
                 .isEqualTo(2);
     }
@@ -268,7 +271,7 @@ class CreativeAgencyA2AControllerTest {
                 .andExpect(jsonPath("$.error").doesNotExist())
                 .andExpect(jsonPath("$.result.task.id").exists());
 
-        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
         while (admissionGate.availablePermits() != admissionGate.capacity()
                 && System.nanoTime() < deadline) {
             Thread.sleep(10);

@@ -6,6 +6,7 @@ import ai.astraform.remote.domain.conformance.RemoteDomainConformanceScenario;
 import ai.astraform.remote.domain.conformance.PolicyWindTunnelConformanceHarness;
 import ai.astraform.remote.domain.conformance.PolicyWindTunnelConformanceReport;
 import ai.astraform.remote.domain.conformance.PolicyWindTunnelConformanceScenario;
+import java.util.List;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,7 +42,7 @@ class MarketingOpsRemotePolicyWindTunnelConformanceTest {
                         "runtime-remote-1",
                         "Customer",
                         "SIMULATION",
-                        java.util.List.of("protocol-aware"),
+                        List.of("protocol-aware"),
                         System.currentTimeMillis() + 60_000,
                         true));
 

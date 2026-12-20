@@ -8,9 +8,9 @@ Start with the [starter guide](../../starters/campaign-launch-readiness/README.m
 to run the full scenario. To work directly on this provider, run the commands
 below in `providers/campaign-launch-readiness/`.
 
-This Java/Spring service implements `remote-domain.v1`. It uses the published
-Java SDK and conformance artifacts **0.4.6** from Maven Central and contracts
-**1.2.6**. It also exposes the SDK's Policy Wind Tunnel service at
+This Java/Spring service implements `remote-domain.v1`. The source build uses
+Java SDK and conformance artifacts **0.4.7** from Maven Central with Contracts
+**1.3.0**. It also exposes the SDK's Policy Wind Tunnel service at
 `/policy-wind-tunnel/...`.
 
 ## Requirements

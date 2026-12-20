@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -150,8 +151,8 @@ final class MarketingOpsRemotePolicyWindTunnelExecutionContext implements Policy
                         "scenarioCount", scenarioCount,
                         "passedScenarios", passed,
                         "failedScenarios", failed,
-                        "dimensions", java.util.List.of()),
-                "scenarioResults", java.util.List.of(),
+                        "dimensions", List.of()),
+                "scenarioResults", List.of(),
                 "generatedAt", OffsetDateTime.now(ZoneOffset.UTC).toString());
     }
 
@@ -167,9 +168,9 @@ final class MarketingOpsRemotePolicyWindTunnelExecutionContext implements Policy
                 "baselineRunId", stringValue(objectMap(baselineReport.get("run")).get("runId")),
                 "candidateRunId", stringValue(objectMap(candidateReport.get("run")).get("runId")),
                 "overallDelta", candidateScore - baselineScore,
-                "dimensionDeltas", java.util.List.of(),
-                "scenarioDeltas", java.util.List.of(),
-                "thresholdBreaches", java.util.List.of());
+                "dimensionDeltas", List.of(),
+                "scenarioDeltas", List.of(),
+                "thresholdBreaches", List.of());
     }
 
     static MarketingOpsRemotePolicyWindTunnelExecutionContext fromConfiguration(

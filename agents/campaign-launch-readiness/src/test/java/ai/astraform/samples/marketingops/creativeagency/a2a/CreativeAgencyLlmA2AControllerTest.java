@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static ai.astraform.samples.marketingops.creativeagency.a2a.CreativeAgencyA2ATestFixtures.PROTOCOL_VERSION;
 import static ai.astraform.samples.marketingops.creativeagency.a2a.CreativeAgencyA2ATestFixtures.sendMessagePayload;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -80,9 +81,9 @@ class CreativeAgencyLlmA2AControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.task.status.state").value("TASK_STATE_COMPLETED"))
                 .andExpect(jsonPath("$.result.task.status.message.parts[0].text")
-                        .value(org.hamcrest.Matchers.containsString("Scenario: asset-review")))
+                        .value(containsString("Scenario: asset-review")))
                 .andExpect(jsonPath("$.result.task.status.message.parts[0].text")
-                        .value(org.hamcrest.Matchers.containsString("Decision: APPROVE_WITH_NOTES")))
+                        .value(containsString("Decision: APPROVE_WITH_NOTES")))
                 .andExpect(jsonPath("$.result.task.status.message.metadata.generationDecisionSource").value("llm"))
                 .andExpect(jsonPath("$.result.task.status.message.metadata.generationProvider")
                         .value("fixture-provider"))
