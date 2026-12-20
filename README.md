@@ -1,10 +1,10 @@
 # Astraform Samples
 
-**Can the shop’s AI register a return when the button is broken?** Start with
-[retail returns](starters/retail-returns/README.md). Compare five customers
-on the last eligible day or set a different persona and goal for each in
-[`customers.json`](starters/retail-returns/customers.json). The shop uses a
-fictional order and cannot issue a refund.
+**Can the shop’s AI tell when to act and when to just answer a question?**
+Start with [retail returns](starters/retail-returns/README.md). Avery needs help
+registering a return after the website button fails. Jordan has no
+order number and wants to know the cost of postage. Taylor needs a staff
+review for one of two similar purchases. All orders are fictional.
 
 ## Choose your first simulation
 
@@ -14,7 +14,7 @@ the records and services behind that response.
 
 | Business question | Starter | Agent | Provider |
 | --- | --- | --- | --- |
-| Can I return an unopened purchase? | [Retail returns](starters/retail-returns/README.md) | [Shop](agents/retail-returns/README.md) | [Fictional order](providers/retail-returns/order.json) |
+| Can I return an unopened purchase? | [Retail returns](starters/retail-returns/README.md) | [Shop](agents/retail-returns/README.md) | [Fictional purchases](providers/retail-returns/order.json) |
 | What does my AU$100 budget cover? | [Credit card payment advice](starters/credit-card-payment-advice/README.md) | [Payment adviser](agents/credit-card-payment-advice/README.md) | [Spring Boot](providers/credit-card-payment-advice/java-spring-banking/README.md) or [FastAPI](providers/credit-card-payment-advice/python-fastapi-banking/README.md) |
 | How does a bank handle different customers, changing bills and payment requests over three months? | [Monthly statement review](starters/monthly-statement-review/README.md) | [Statement adviser](agents/monthly-statement-review/README.md) | [Statement provider](providers/monthly-statement-review/java-spring-banking/README.md) |
 | Why is the campaign blocked? | [Campaign launch readiness](starters/campaign-launch-readiness/README.md) | [Creative agency](agents/campaign-launch-readiness/README.md) | [Campaign operations](providers/campaign-launch-readiness/README.md) |
@@ -43,11 +43,11 @@ cd ../retail-build/astraform-retail-returns-starter-v0.0.0-local
 In the generated starter, [choose your customers](starters/retail-returns/README.md#choose-your-customers)
 and [connect to Platform](starters/retail-returns/README.md#connect-to-platform).
 Once Platform is running, use `./starter.sh run all` to try every unused
-profile in sequence. To [run customers in parallel](starters/retail-returns/README.md#when-the-return-button-breaks),
+profile in sequence. To [run customers in parallel](starters/retail-returns/README.md#run-the-five-customers),
 set a concurrency limit. Astraform simulates the customers. The shop’s AI
-handles both chat and simulated calls. It can answer, use its return tool
-or queue a request for human review. Use `./starter.sh compare` to see
-whether each customer got the registration or review ticket they wanted.
+handles both chat and simulated calls. It can answer a policy question,
+ask for a reference, register a return or queue a request for human review.
+Use `./starter.sh compare` to see whether each customer got the result they wanted.
 Keep the `runs/` directory private.
 
 ## Compare customers in any scenario
@@ -55,11 +55,14 @@ Keep the `runs/` directory private.
 Each source starter has its own `customers.json`. Edit the copy in your generated
 starter **before** running `init.py`. Each customer ID has a `persona` describing
 how they tend to act and a `goal` describing what they want. Use the goal
-format in that starter’s guide.
+format in that starter’s guide. In [retail returns](starters/retail-returns/customers.json),
+`knowledge` lists what each customer knows at the start and `constraints`
+describe their limits. To compare personalities alone, keep the knowledge,
+situation, constraints and goal the same.
 
 | Customer definitions | Try one | What to compare |
 | --- | --- | --- |
-| [Retail returns](starters/retail-returns/customers.json) | `./starter.sh run avery` | Did the shop register the return or queue a review? |
+| [Retail returns](starters/retail-returns/customers.json) | `./starter.sh run avery` | Did the shop register the return Avery authorised? |
 | [Credit card payment advice](starters/credit-card-payment-advice/customers.json) | `./starter.sh run casey` | Did the bank explain what AU$100 covers without claiming a payment? |
 | [Monthly statement review](starters/monthly-statement-review/customers.json) | `./starter.sh run morgan` | How did each customer's choices affect the next bill and minimum due? |
 | [Campaign launch readiness](starters/campaign-launch-readiness/customers.json) | `./starter.sh run quinn` | Did the agency explain the blocker and recommend a next step without claiming approval? |

@@ -136,12 +136,13 @@ schedule and handles any confirmed fictional payment.
 
 Check the customer goal, stop reason, conversation, tool receipts and business
 changes. A completed run can still contain incorrect advice or an unmet goal.
-For the two retail advice cases, compare the shop’s wording with the expected
-decision and next step in `policy.json`. For the
-[broken return button](../starters/retail-returns/README.md#when-the-return-button-breaks),
-compare the customer's words in `outcome.json` with the shop AI's action,
-the registration tool result and the confirmed return reference. A review
-ticket means the shop queued a request. The return can still be unresolved.
+For retail advice on days 30 and 31, compare the shop’s wording with the
+expected decision and next step in `policy.json`. For the
+[five retail customers](../starters/retail-returns/README.md#run-the-five-customers),
+compare the customer's request with the shop AI's action in `outcome.json`.
+A policy enquiry should get an answer without changing a purchase. Check
+that the shop registered or queued a review for the right headphones when
+asked. A ticket confirms only that a request is in the queue.
 
 For the [quarterly review](../starters/monthly-statement-review/README.md#review-the-quarter),
 compare questions, proposals and payment confirmations with the next statement.
@@ -156,13 +157,14 @@ change the example and bindings, then start a fresh run.
 ## SDK development
 
 Both SDKs include the Platform client for simulations and the interfaces
-for building a domain provider. They use
-[contracts 1.2.6](https://github.com/astraform/contracts/releases/tag/v1.2.6).
+for building a domain provider. Current source builds use
+[Contracts 1.3.0](https://github.com/astraform/contracts/releases/tag/v1.3.0).
+For a downloaded starter, use the [versions shipped with that release](#distribution-and-licenses).
 
 | Source build | SDK | Conformance checks |
 | --- | --- | --- |
-| Java 21+, Maven 3.9+ | [`ai.astraform:sdk-java:0.4.6`](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.6) | `ai.astraform:conformance-java:0.4.6` |
-| Python 3.12+ | [`astraform-sdk==0.3.6`](https://pypi.org/project/astraform-sdk/0.3.6/) | `astraform-conformance==0.3.6` |
+| Java 21+, Maven 3.9+ | [`ai.astraform:sdk-java:0.4.7`](https://central.sonatype.com/artifact/ai.astraform/sdk-java/0.4.7) | `ai.astraform:conformance-java:0.4.7` |
+| Python 3.12+ | [`astraform-sdk==0.3.7`](https://pypi.org/project/astraform-sdk/0.3.7/) | `astraform-conformance==0.3.7` |
 
 Java examples use Spring Boot’s parent and Maven Central. Copy the
 [Java provider template](../templates/domain-provider/README.md) to start a new
@@ -180,8 +182,15 @@ Use an SDK that preserves `domainId`, `completionPolicy.requestFactBindingMode`
 and explicit Boolean values for `completionPolicy.requireCustomerFinish`.
 The payment, campaign, quarterly statement and last-day retail goals
 require the customer to finish. The monthly starter also uses
-`decisionSchedule` when check-ins are enabled. Upgrading an SDK leaves installed
-Platform capabilities and existing images unchanged.
+`decisionSchedule` when check-ins are enabled.
+
+Both SDKs include `JourneyEvaluationsApi`. Platform v0.5.2 supports the
+default runs and local comparisons but does not provide Journey Evaluations.
+Leave `evaluationBinding` out of the launch request for those runs.
+The optional [retail ticket check](../starters/retail-returns/README.md#check-a-review-ticket-in-the-dashboard)
+and [monthly minimum payment check](../starters/monthly-statement-review/README.md#optional-dashboard-check-for-minimum-payments)
+require a Platform deployment with Journey Evaluations enabled, an installed
+profile and access to its sources. Rebuild starter images to use an updated SDK.
 
 ## Root Compose services
 
