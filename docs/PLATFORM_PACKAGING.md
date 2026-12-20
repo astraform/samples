@@ -7,7 +7,7 @@ To use an existing agent, complete steps 1 and 2 below, then
 ## Platform installation
 
 1. Download and verify a fresh [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2)
-   for the source examples. Extract it separately from Samples.
+   for Samples v0.2.5 or a source build. Extract it separately from Samples.
 2. Follow the bundle README to initialize a Gemini or Ollama profile and set
    your chat model, endpoint and embedding settings. Leave Platform stopped.
 3. Follow your starter’s guide to build or extract it and run its initializer.
@@ -230,15 +230,21 @@ database and evidence volumes unchanged.
 Verify the matching `.sha256` file before extracting a
 [starter download](https://github.com/astraform/samples/releases). Check
 `bundle-manifest.json` for compatibility and `image-lock.json` for exact image
-references. These baselines apply to published downloads. For current source
+references. The table lists the baseline for each version. For current source
 builds, follow [Platform installation](#platform-installation).
 
 | Samples | Platform baseline | Java SDK | Python SDK | Contracts |
 | --- | --- | --- | --- | --- |
+| v0.2.5 | v0.5.2 | 0.4.7 | 0.3.7 | 1.3.0 |
 | v0.2.3 and v0.2.4 | v0.4.0 | 0.4.6 | 0.3.6 | 1.2.6 |
 | v0.2.1 and v0.2.2 | v0.4.0 | 0.4.5 | 0.3.5 | 1.2.3 |
 | v0.2.0 | v0.4.0 | 0.4.4 | 0.3.4 | 1.2.2 |
 | v0.1.0 | v0.2.0 | 0.4.2 (source only) | 0.3.2 | 1.2.0 |
+
+For v0.2.5, [choose an archive by scenario](releases/v0.2.5.md#upgrade-instructions).
+Start with retail returns or choose either bank for credit card payment
+advice. Monthly statement review and campaign launch readiness each have
+their own archive. Use a fresh Platform installation for each starter.
 
 For [Samples v0.2.4](https://github.com/astraform/samples/releases/tag/v0.2.4),
 choose [credit card payment advice or monthly statement review](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)

@@ -27,9 +27,11 @@ Keep it on a private network and use fictional records only.
 
 ## Prepare the workspace
 
-Use a Linux, macOS or WSL shell with Docker Compose v2 and Python 3.10 or later.
-Build from source for the customer commands below. Earlier downloads
-include their own instructions.
+Use a Linux, macOS or WSL shell with Docker Compose 2.17.0 or later and
+Python 3.10 or later. If you have the monthly statement review archive,
+follow [Use a downloaded starter](#use-a-downloaded-starter) after
+configuring Platform.
+
 For the default simulation, extract a fresh
 [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
 If you want the [optional Dashboard check](#optional-dashboard-check-for-minimum-payments),
@@ -258,7 +260,7 @@ repeat `./starter.sh up -d --wait` if needed. Health checks do not call a model.
 
 ## Optional Dashboard check for minimum payments
 
-The customer image built from source includes Python SDK 0.3.7.
+The customer image includes Python SDK 0.3.7.
 Platform v0.5.2 does not provide Journey Evaluations. On that release,
 leave the evaluation variables unset and [review the quarter locally](#review-the-quarter).
 

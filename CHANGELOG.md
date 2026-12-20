@@ -4,6 +4,37 @@ New [release notes](docs/releases/) group changes under the applicable [Keep a C
 
 All examples share one Samples version. The platform and SDKs have separate versions. Check the platform and SDK requirements in the release notes for your starter before upgrading.
 
+## v0.2.5
+
+### Added
+
+- Start with retail returns and five shoppers with different information,
+  goals and constraints. Compare questions, registrations and review tickets.
+- Configure customers in `customers.json` across all four scenarios. Run a
+  group with a concurrency limit, resume a customer or compare saved results.
+- Try optional payment check-ins over three monthly statements. Deployments
+  with Journey Evaluations can also check retail tickets and monthly minimums.
+
+### Changed
+
+- Use Platform v0.5.2 for default runs, Java SDK 0.4.7, Python SDK 0.3.7
+  and Contracts 1.3.0. Journey Evaluations requires a separate, compatible
+  deployment.
+- Build scenarios independently. Credit card payment advice and monthly
+  statement review now have separate bank services.
+
+### Removed
+
+- The standalone refund policy agent is no longer included.
+
+### Fixed
+
+- Monthly statement review checks the March reply and customer finish
+  separately from the quarter’s records.
+
+See the [v0.2.5 release notes](docs/releases/v0.2.5.md) to choose an archive
+and set up a fresh installation.
+
 ## v0.2.4
 
 ### Added

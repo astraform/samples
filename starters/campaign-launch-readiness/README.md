@@ -8,10 +8,9 @@ Astraform simulates each customer. Marketing Ops checks launch readiness at
 next steps. It cannot approve the campaign or contact the studio. Each customer
 gets a separate run with the same starting conditions.
 
-Build from source for the customer commands below. Earlier downloads include
-their own instructions. Use a Linux, macOS or WSL shell with Docker Compose v2,
-Python 3.10+ and a fresh, checksum-verified
-[Platform bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
+Use a Linux, macOS or WSL shell with Docker Compose 2.17.0 or later,
+Python 3.10 or later and a fresh, checksum-verified
+[Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
 Configure the Platform model before connecting this starter. Use a trusted private
 network. Model calls to a remote provider can incur charges.
 
@@ -42,7 +41,7 @@ running the Java services directly and customizing the Python SDK launcher.
 
 ## Compatibility
 
-In a source build, the provider uses `ai.astraform:sdk-java:0.4.7` and the
+The provider uses `ai.astraform:sdk-java:0.4.7` and the
 customer launcher uses `astraform-sdk==0.3.7`. Both use Contracts 1.3.0.
 The provider implements `remote-domain.v1`. For a downloaded starter, check
 `bundle-manifest.json` and `image-lock.json` for its versions and images.
@@ -55,8 +54,8 @@ The supplied public archives already pin matching domain/tools images; running
 an unmodified archive requires no image build, host SDK installation or private
 source checkout. If you customize service source, dependencies or schemas,
 build and verify matching images from your reviewed source and registry locks.
-Use Platform v0.4.0 or a compatible later release. Platform v0.3.0 supports
-strict FINISH but lacks the trusted binding required by this starter.
+Samples v0.2.5 uses Platform v0.5.2. For earlier archives, follow the
+Platform requirements in the bundled manifest.
 
 Public archives use anonymous digest-pinned images. Check `image-lock.json`,
 `release.env`, `starter-config.json` and the manifest for the selected images,
@@ -114,12 +113,12 @@ tar -xzf "$archive" &&
 cd "${archive%.tar.gz}"
 ```
 
-Follow the README inside the extracted archive. If it has no `customers.json`,
-build from source to use the customer commands below.
+The v0.2.5 archive includes `customers.json` and the customer commands below.
+For earlier downloads, follow the README inside that archive.
 
 ## Choose your customers
 
-In the generated starter directory, open `customers.json` before running
+In the starter directory, open `customers.json` before running
 `init.py`. Start with Quinn, try another customer or replace the list with
 fictional people of your own. Describe what each person knows before the
 review and what they hope to learn. Keep the supplier, missing document and

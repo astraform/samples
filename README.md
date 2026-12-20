@@ -19,9 +19,9 @@ the records and services behind that response.
 | How does a bank handle different customers, changing bills and payment requests over three months? | [Monthly statement review](starters/monthly-statement-review/README.md) | [Statement adviser](agents/monthly-statement-review/README.md) | [Statement provider](providers/monthly-statement-review/java-spring-banking/README.md) |
 | Why is the campaign blocked? | [Campaign launch readiness](starters/campaign-launch-readiness/README.md) | [Creative agency](agents/campaign-launch-readiness/README.md) | [Campaign operations](providers/campaign-launch-readiness/README.md) |
 
-## Run one example from source
+## Run retail returns
 
-Use Docker with Compose v2 and Python 3.10 or later. Verify and extract a fresh
+Use Docker with Compose 2.17.0 or later and Python 3.10 or later. Verify and extract a fresh
 [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
 Follow its README to initialize your model profile and edit `private/model.env`.
 Leave Platform stopped until the starter has added its connections.
@@ -31,7 +31,12 @@ and endpoint. With Gemini, it also receives the Platform API key. Both roles
 can make multiple requests. Remote providers receive prompts and may charge
 for requests and embeddings. Use synthetic data.
 
-Clone this repository or copy the three matching `retail-returns` folders,
+**From a download** — Choose the retail returns archive and its matching
+`.sha256` file from [Samples releases](https://github.com/astraform/samples/releases).
+Verify the checksum, extract the archive beside Platform and follow the
+included README. The archive uses prebuilt images.
+
+**From source** — Clone this repository or copy the three matching `retail-returns` folders,
 keeping their `starters/`, `agents/` and `providers/` parents. From that
 workspace, build into a new directory on the Docker host you’ll use to run it.
 
@@ -40,7 +45,7 @@ python3 starters/retail-returns/build.py --output ../retail-build
 cd ../retail-build/astraform-retail-returns-starter-v0.0.0-local
 ```
 
-In the generated starter, [choose your customers](starters/retail-returns/README.md#choose-your-customers)
+In the starter directory, [choose your customers](starters/retail-returns/README.md#choose-your-customers)
 and [connect to Platform](starters/retail-returns/README.md#connect-to-platform).
 Once Platform is running, use `./starter.sh run all` to try every unused
 profile in sequence. To [run customers in parallel](starters/retail-returns/README.md#run-the-five-customers),
@@ -52,7 +57,7 @@ Keep the `runs/` directory private.
 
 ## Compare customers in any scenario
 
-Each source starter has its own `customers.json`. Edit the copy in your generated
+Each starter has its own `customers.json`. Edit the copy in your extracted or built
 starter **before** running `init.py`. Each customer ID has a `persona` describing
 how they tend to act and a `goal` describing what they want. Use the goal
 format in that starter’s guide. In [retail returns](starters/retail-returns/customers.json),
@@ -90,11 +95,10 @@ The starters and `compare` command do not load these examples.
 
 ## Releases
 
-[Samples v0.2.4 downloads](https://github.com/astraform/samples/releases/tag/v0.2.4)
-include [credit card payment advice and monthly statement review](https://github.com/astraform/samples/blob/v0.2.4/deploy/banking-starter/README.md#choose-a-banking-scenario)
-and [campaign launch readiness](https://github.com/astraform/samples/blob/v0.2.4/deploy/marketing-starter/README.md).
-Retail returns is available from source. Verify each download against its
-matching `.sha256` file and follow the guide inside that archive.
+Use the [v0.2.5 archive guide](docs/releases/v0.2.5.md#upgrade-instructions)
+to match each scenario to its filename in
+[Samples releases](https://github.com/astraform/samples/releases).
+For earlier downloads, use the instructions bundled with that version.
 
 See [release notes by version](docs/releases/), the [changelog](CHANGELOG.md)
 and [version compatibility](docs/PLATFORM_PACKAGING.md#distribution-and-licenses).

@@ -15,11 +15,11 @@ For a separate policy check, compare the shop's advice on
 
 ## Set up
 
-Use Docker with Compose v2, Python 3.10 or newer and a fresh
+Use Docker with Compose 2.17.0 or later, Python 3.10 or later and a fresh
 [Platform v0.5.2 installation](https://github.com/astraform/releases/releases/tag/v0.5.2).
 Configure the Platform model and finish editing `private/model.env` before
 starting the services. Allow access to the image registry for the first pull.
-The tools image built from source includes Python SDK 0.3.7.
+The tools image includes Python SDK 0.3.7.
 
 On Platform v0.5.2, leave the evaluation variables unset and use
 `./starter.sh compare` to check the shop's records locally. The optional
@@ -37,9 +37,22 @@ If a local model runs out of output tokens before answering, try setting
 passes this choice as `reasoning_effort=none` to the compatible endpoint.
 Check that your model supports this setting.
 
-If you downloaded a starter archive, verify its checksum, extract it beside
-Platform and enter the extracted starter directory. Continue at
-[Choose your customers](#choose-your-customers).
+### Use a downloaded starter
+
+Download the retail returns archive and its matching `.sha256` file from
+[Samples releases](https://github.com/astraform/samples/releases).
+In the download directory, verify the checksum before extracting.
+On Linux, use `sha256sum -c` if needed.
+
+```sh
+archive=astraform-retail-returns-starter-v0.2.5.tar.gz
+shasum -a 256 -c "$archive.sha256" &&
+tar -xzf "$archive" &&
+cd "${archive%.tar.gz}"
+```
+
+Continue at [Choose your customers](#choose-your-customers) in the
+extracted directory. The archive uses a prebuilt tools image.
 
 ### From source
 
@@ -370,7 +383,7 @@ the exact wording and order through the first handoff. It cannot establish
 whether staff granted the extension.
 
 Use a Platform deployment with Journey Evaluations enabled and the tools
-image built from this source. Choose a customer from `customers.json`.
+image for this starter. Choose a customer from `customers.json`.
 Leave the evaluation variables unset for the separate day 30 and day 31 checks.
 
 Before starting a new journey, ask the deployment operator to install

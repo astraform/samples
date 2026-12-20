@@ -11,9 +11,11 @@ a payment.
 
 ## Prepare the workspace
 
-Use a Linux, macOS or WSL shell with Docker Compose v2 and Python 3.10 or later.
-Build from source for the customer commands below. Earlier downloads include
-their own instructions.
+Use a Linux, macOS or WSL shell with Docker Compose 2.17.0 or later and
+Python 3.10 or later. If you have the Spring Boot or FastAPI archive,
+follow [Use a downloaded starter](#use-a-downloaded-starter) after
+configuring Platform.
+
 Extract a fresh [Platform v0.5.2 bundle](https://github.com/astraform/releases/releases/tag/v0.5.2).
 Follow its guide to configure the customer model and embeddings. Leave Platform
 stopped while you connect the starter. Keep the model binding `local-customer`.
@@ -65,7 +67,7 @@ archive. Keep `bundle-manifest.json`, `image-lock.json`, `release.env` and
 
 ## Choose your customers
 
-In the generated starter directory, open `customers.json` **before** running
+In the starter directory, open `customers.json` **before** running
 `init.py`. Keep the five supplied customers or replace them with your own.
 
 | ID | What the customer wants to understand |
@@ -283,7 +285,7 @@ runs are independent of the batch table. The first customer in the file
 is selected by default. Add `--profile ID` for another customer on a new
 launch or when preparing a Java scenario.
 
-The advice image built from source includes the customer launcher and Python SDK 0.3.7.
+The advice image includes the customer launcher and Python SDK 0.3.7.
 For a fresh run, choose an empty output directory and execute
 
 ```sh
