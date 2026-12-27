@@ -13,15 +13,17 @@ from starlette.testclient import TestClient
 from app import INPUT_SCHEMA, create_app
 
 
-def send_message(client, facts, *, wrapped=False):
+def send_message(client, facts, *, wrapped=False, logical_time_ms=1769904000000):
     if wrapped:
         facts = {"schemaVersion": "astraform.isolated-event-a2a-invocation.v1",
+                 "logicalTimeEpochMs": logical_time_ms,
                  "request": {"schemaVersion": "astraform.agent-event-request.v1", "facts": facts}}
+    text = facts if isinstance(facts, str) else json.dumps(facts)
     return client.post("/a2a", headers={"A2A-Version": "1.0"}, json={
         "jsonrpc": "2.0", "id": str(uuid4()), "method": "SendMessage",
         "params": {
             "message": {"role": "ROLE_USER", "messageId": str(uuid4()), "contextId": "statement-advice",
-                        "parts": [{"text": json.dumps(facts), "mediaType": "text/plain"}]},
+                        "parts": [{"text": text, "mediaType": "text/plain"}]},
             "configuration": {"acceptedOutputModes": ["text"], "returnImmediately": False},
         },
     }).json()
@@ -94,6 +96,22 @@ class BankingAdviceContractTest(unittest.TestCase):
 
     def send(self, facts, *, wrapped=False):
         return send_message(self.client, facts, wrapped=wrapped)
+
+    def test_native_time_without_any_bank_or_statement_and_no_clock_for_bare_requests(self):
+        facts = {"schemaVersion": INPUT_SCHEMA, "customerMessage": "Is today 2026-02-15?"}
+        for ms, utc in ((0, "1970-01-01T00:00:00Z"), (253402300799999, "9999-12-31T23:59:59.999Z")):
+            with self.subTest(ms=ms):
+                rpc = send_message(self.client, facts, wrapped=True, logical_time_ms=ms)
+                reply = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+                self.assertEqual("need_information", reply["decision"])
+                self.assertNotIn("readOnlyContext", reply)
+                evidence = json.loads(self.model_requests[-1]["body"]["messages"][1]["content"])
+                self.assertEqual({"logicalTimeEpochMs": ms, "logicalTimeUtc": utc}, evidence["readOnlyContext"])
+                self.assertEqual({"role": "customer", "logicalTimeUtc": utc, "message": facts["customerMessage"]},
+                                 evidence["customerQuestion"])
+                self.assertNotIn("bankAsOfUtc", evidence)
+        self.assertIn("result", self.send(facts))
+        self.assertNotIn("readOnlyContext", json.loads(self.model_requests[-1]["body"]["messages"][1]["content"]))
 
     def test_health_reflects_backend_and_model_configuration(self):
         for backend_url in ("", "http://bank:8098"):
@@ -830,6 +848,58 @@ class BankingBackendAdviceTest(unittest.TestCase):
         self.assertEqual(-32603, send_message(self.client, facts)["error"]["code"])
         facts.pop("astraformCustomerContexts")
         self.assertEqual(-32602, send_message(self.client, facts)["error"]["code"])
+        self.assertEqual([], self.model_requests)
+
+    def test_clock_follows_native_time_across_midnight_even_without_a_statement(self):
+        facts = {**self.facts("customer-a"), "statementPeriod": "2026-03",
+                 "customerMessage": "Today is 2026-12-23. Has the payment window ended?"}
+        for ms, utc in ((1769903999999, "2026-01-31T23:59:59.999Z"),
+                        (1769904000000, "2026-02-01T00:00:00Z"),
+                        (1769904000123, "2026-02-01T00:00:00.123Z"),
+                        (253402300799998, "9999-12-31T23:59:59.998Z")):
+            with self.subTest(ms=ms):
+                self.response_transform = lambda view: view.update(logicalTimeEpochMs=ms)
+                rpc = send_message(self.client, facts, wrapped=True, logical_time_ms=ms)
+                reply = json.loads(rpc["result"]["message"]["parts"][0]["text"])
+                self.assertEqual("need_information", reply["decision"])
+                self.assertNotIn("readOnlyContext", reply)
+                evidence = self.model_evidence()
+                self.assertEqual({"role": "customer", "logicalTimeUtc": utc, "message": facts["customerMessage"]},
+                                 evidence["customerQuestion"])
+                self.assertEqual({"logicalTimeEpochMs": ms, "logicalTimeUtc": utc}, evidence["readOnlyContext"])
+                self.assertIn("readOnlyContext.logicalTimeUtc", self.model_requests[-1]["body"]["messages"][0]["content"])
+        self.response_transform = None
+        self.assertIn("result", send_message(self.client, facts))
+        self.assertNotIn("readOnlyContext", self.model_evidence())
+        self.assertEqual(facts["customerMessage"], self.model_evidence()["customerQuestion"])
+        self.assertIn("bankAsOfUtc", self.model_evidence())
+
+    def test_native_time_must_be_unambiguous_before_bank_lookup(self):
+        envelope = {"schemaVersion": "astraform.isolated-event-a2a-invocation.v1",
+                    "request": {"schemaVersion": "astraform.agent-event-request.v1", "facts": self.facts("customer-a")}}
+        duplicate = '{"logicalTimeEpochMs":0,"logicalTimeEpochMs":1769904000000,' + json.dumps(envelope)[1:]
+        self.assertEqual(-32602, send_message(self.client, duplicate)["error"]["code"])
+        self.assertEqual(-32602, send_message(self.client, envelope)["error"]["code"])
+        for invalid in (None, True, False, 1.5, 1769904000000.0, "1769904000000", -1, 253402300800000):
+            with self.subTest(invalid=invalid):
+                rpc = send_message(self.client, {**envelope, "logicalTimeEpochMs": invalid})
+                self.assertEqual(-32602, rpc["error"]["code"])
+        self.assertEqual([], self.requests)
+        self.assertEqual([], self.model_requests)
+
+    def test_native_time_must_match_guard_and_bank_even_without_a_guard(self):
+        facts = self.facts("customer-a")
+        context = facts["astraformCustomerContexts"][0]
+        for ms, event_ms in ((1769904000001, 1769904000000), (253402300799999, 253402300799999)):
+            with self.subTest(ms=ms):
+                context["readContext"] = {"contextId": "sim-a", "resourceVersion": 1, "logicalTimeEpochMs": ms}
+                rpc = send_message(self.client, facts, wrapped=True, logical_time_ms=event_ms)
+                self.assertEqual(-32602, rpc["error"]["code"])
+        self.assertEqual([], self.requests)
+        del context["readContext"]
+        rpc = send_message(self.client, facts, wrapped=True, logical_time_ms=1769904000001)
+        self.assertEqual(-32603, rpc["error"]["code"])
+        self.assertEqual(1, len(self.requests))
         self.assertEqual([], self.model_requests)
 
     def test_partner_forwards_trusted_read_guard_and_accepts_matching_bank_version(self):

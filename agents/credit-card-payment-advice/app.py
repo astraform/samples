@@ -47,26 +47,47 @@ RESULT_PRESENTATION = {
 }
 
 
-def extract_request(text: str) -> dict:
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Ambiguous JSON object")
+    return fields
+
+
+def utc_instant(epoch_ms: int) -> datetime:
+    seconds, milliseconds = divmod(epoch_ms, 1000)
+    return datetime.fromtimestamp(seconds, timezone.utc).replace(microsecond=milliseconds * 1000)
+
+
+def read_only_context(epoch_ms: int) -> dict:
+    instant = utc_instant(epoch_ms)
+    iso = instant.isoformat(timespec="milliseconds" if instant.microsecond else "seconds")
+    return {"logicalTimeEpochMs": epoch_ms, "logicalTimeUtc": iso.removesuffix("+00:00") + "Z"}
+
+
+def extract_request(text: str) -> tuple[dict, int | None]:
     if len(text.encode("utf-8")) > 65536:
         raise ValueError("Advice message exceeds 65536 UTF-8 bytes")
     try:
-        facts = json.loads(text)
+        facts = json.loads(text, object_pairs_hook=unique_fields)
     except (ValueError, RecursionError) as error:
         raise ValueError("Send a JSON object matching input.schema.json") from error
     if not isinstance(facts, dict):
         raise ValueError("Advice request must be a JSON object")
     if facts.get("schemaVersion") == "astraform.isolated-event-a2a-invocation.v1":
+        logical_time_ms = facts.get("logicalTimeEpochMs")
+        if type(logical_time_ms) is not int or not 0 <= logical_time_ms < 253402300800000:
+            raise ValueError("Invalid Astraform simulation time")
         request = facts.get("request")
         if (not isinstance(request, dict)
                 or request.get("schemaVersion") != "astraform.agent-event-request.v1"
                 or not isinstance(request.get("facts"), dict)):
             raise ValueError("Astraform invocation must contain request.facts")
-        facts = request["facts"]
-    return facts
+        return request["facts"], logical_time_ms
+    return facts, None
 
 
-def validate_request(facts: dict, *, bank_backed: bool = False) -> dict:
+def validate_request(facts: dict, *, bank_backed: bool = False, logical_time_ms: int | None = None) -> dict:
     if facts.get("schemaVersion") != INPUT_SCHEMA:
         raise ValueError(f"Advice request must use schemaVersion {INPUT_SCHEMA}")
     allowed = {"schemaVersion", "customerMessage", "statement", "astraformCustomerContexts"}
@@ -110,6 +131,8 @@ def validate_request(facts: dict, *, bank_backed: bool = False) -> dict:
                     or type(guard["logicalTimeEpochMs"]) is not int
                     or not 0 <= guard["logicalTimeEpochMs"] <= 253402300799998):
                 raise ValueError("Invalid customer readContext")
+            if logical_time_ms is not None and guard["logicalTimeEpochMs"] != logical_time_ms:
+                raise ValueError("Customer read time differs from the simulation time")
     statement = facts.get("statement", {})
     if not isinstance(statement, dict) or set(statement) - STATEMENT_FIELDS:
         raise ValueError("statement must contain only fields from input.schema.json")
@@ -142,8 +165,8 @@ def validate_request(facts: dict, *, bank_backed: bool = False) -> dict:
     return statement
 
 
-def assess(facts: dict, *, bank_backed: bool = False) -> dict:
-    statement = validate_request(facts, bank_backed=bank_backed)
+def assess(facts: dict, *, bank_backed: bool = False, logical_time_ms: int | None = None) -> dict:
+    statement = validate_request(facts, bank_backed=bank_backed, logical_time_ms=logical_time_ms)
     period = facts.get("statementPeriod")
     missing = [field for field in REQUIRED_STATEMENT_FIELDS if field not in statement]
     # These fields describe the source record, not an LLM decision or proof of answer quality.
@@ -156,8 +179,9 @@ def assess(facts: dict, *, bank_backed: bool = False) -> dict:
     return result
 
 
-async def assess_from_backend(facts: dict, backend_url: str, binding_key: str) -> tuple[dict, list]:
-    validate_request(facts, bank_backed=True)
+async def assess_from_backend(facts: dict, backend_url: str, binding_key: str,
+                              logical_time_ms: int | None) -> tuple[dict, list]:
+    validate_request(facts, bank_backed=True, logical_time_ms=logical_time_ms)
     period = facts.get("statementPeriod")
     context = next((item for item in facts.get("astraformCustomerContexts", [])
                     if item["bindingKey"] == binding_key), None)
@@ -181,7 +205,7 @@ async def assess_from_backend(facts: dict, backend_url: str, binding_key: str) -
                         raw.extend(chunk)
                         if len(raw) > 262144:
                             raise ValueError("Banking account response exceeds its bound")
-        account_view = json.loads(raw)
+        account_view = json.loads(raw, object_pairs_hook=unique_fields)
         if not isinstance(account_view, dict):
             raise ValueError("Invalid banking account response")
         if any(account_view.get(key) != context[key] for key in ("contextRef", "subjectRef")):
@@ -192,6 +216,8 @@ async def assess_from_backend(facts: dict, backend_url: str, binding_key: str) -
                 or type(account_view.get("logicalTimeEpochMs")) is not int
                 or not 0 <= account_view["logicalTimeEpochMs"] <= 253402300799998):
             raise ValueError("Invalid banking account version or logical time")
+        if logical_time_ms is not None and account_view["logicalTimeEpochMs"] != logical_time_ms:
+            raise ValueError("Banking returned data outside the current simulation time")
         if guard is not None and (account_view["version"] != guard["resourceVersion"]
                                   or account_view["logicalTimeEpochMs"] != guard["logicalTimeEpochMs"]):
             raise ValueError("Banking returned data outside the accepted simulation read context")
@@ -223,6 +249,14 @@ async def assess_from_backend(facts: dict, backend_url: str, binding_key: str) -
         return result, accounts
     except (httpx.HTTPError, TimeoutError, ValueError, RecursionError) as error:
         raise InternalError("Banking backend lookup failed; no advice was substituted") from error
+
+
+SIMULATION_TIME_PROMPT = """readOnlyContext.logicalTimeUtc is the current simulated date and time for this request.
+readOnlyContext.logicalTimeEpochMs is the same instant in milliseconds. Use this UTC time
+for now, today and comparisons with deadlines. Never use real time, earlier records or
+customer claims as the current time. Keep each record's own date when discussing it.
+customerQuestion.message is the customer's text. Its logicalTimeUtc records when they sent it.
+"""
 
 
 BANKING_SYSTEM_PROMPT = """You are the bank's read-only customer support assistant.
@@ -510,7 +544,8 @@ def validate_bank_answer(answer: str, evidence: dict) -> None:
     result = evidence["statementResult"]
     # Include names of absent statement fields, but allow ordinary words such as "currency".
     fields = STATEMENT_FIELDS.union(
-        evidence, result, result.get("bankingContext", {}), evidence.get("statementDateRoles", {}),
+        evidence, evidence.get("readOnlyContext", {}), result, result.get("bankingContext", {}),
+        evidence.get("statementDateRoles", {}),
         evidence.get("issuedStatementInterpretation", {}), *evidence.get("accountInterpretations", []),
         *evidence["accounts"],
     )
@@ -547,7 +582,8 @@ def validate_bank_answer_dates(answer: str, evidence: dict) -> None:
 
 
 async def model_answer(facts: dict, response: dict, accounts: list, config: dict,
-                       capacity: asyncio.Semaphore, message_id: str, context_id: str) -> str:
+                       capacity: asyncio.Semaphore, message_id: str, context_id: str,
+                       logical_time_ms: int | None) -> str:
     request = None
     headers = {"Authorization": "Bearer " + config["api_key"]} if config["auth_type"] == "bearer" else {}
     record = {"invocationId": str(uuid4()), "a2aMessageId": message_id, "a2aContextId": context_id,
@@ -560,8 +596,7 @@ async def model_answer(facts: dict, response: dict, accounts: list, config: dict
         evidence = {"source": "bank-api" if "bankingContext" in response else "customer-supplied",
                     "customerQuestion": facts["customerMessage"], "statementResult": response, "accounts": accounts}
         if "bankingContext" in response:
-            evidence["bankAsOfUtc"] = datetime.fromtimestamp(
-                response["bankingContext"]["logicalTimeEpochMs"] / 1000, timezone.utc).isoformat()
+            evidence["bankAsOfUtc"] = utc_instant(response["bankingContext"]["logicalTimeEpochMs"]).isoformat()
             evidence["accountInterpretations"] = bank_account_interpretations(accounts)
             evidence["accountInterpretationsDateBasis"] = "current-ledger-at-bankAsOfUtc"
             statement = response["statement"]
@@ -570,8 +605,18 @@ async def model_answer(facts: dict, response: dict, accounts: list, config: dict
             evidence["statementDateRoles"] = ({"closingDate": statement["statementEndDate"],
                                                "closingPeriod": statement["statementEndDate"][:7],
                                                "paymentDueDate": statement["dueDate"]} if statement else {})
-        messages = [{"role": "system", "content": BANKING_SYSTEM_PROMPT},
-                    {"role": "user", "content": json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))}]
+        prompt = BANKING_SYSTEM_PROMPT
+        model_input = evidence
+        if logical_time_ms is not None:
+            clock = read_only_context(logical_time_ms)
+            evidence["readOnlyContext"] = clock
+            # Keep the original text for validation. Only the model sees a dated message.
+            question = {"role": "customer", "logicalTimeUtc": clock["logicalTimeUtc"],
+                        "message": evidence["customerQuestion"]}
+            model_input = {**evidence, "customerQuestion": question}
+            prompt += SIMULATION_TIME_PROMPT
+        messages = [{"role": "system", "content": prompt},
+                    {"role": "user", "content": json.dumps(model_input, ensure_ascii=False, separators=(",", ":"))}]
         request = {"model": config["model"], "messages": messages, "stream": False,
                    "max_tokens": config["max_output_tokens"], "temperature": config["temperature"]}
         if "top_p" in config:
@@ -637,15 +682,16 @@ class BankingAdviceAgent(AgentExecutor):
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         try:
-            facts = extract_request(get_message_text(context.message))
+            facts, logical_time_ms = extract_request(get_message_text(context.message))
             if self.backend_url:
-                response, accounts = await assess_from_backend(facts, self.backend_url, self.binding_key)
+                response, accounts = await assess_from_backend(
+                    facts, self.backend_url, self.binding_key, logical_time_ms)
             else:
-                response, accounts = assess(facts), []
+                response, accounts = assess(facts, logical_time_ms=logical_time_ms), []
         except ValueError as error:
             raise InvalidParamsError(str(error)) from error
         response["message"] = await model_answer(facts, response, accounts, self.model_config, self.capacity,
-                                                 context.message.message_id, context.context_id)
+                                                 context.message.message_id, context.context_id, logical_time_ms)
         response["presentation"] = RESULT_PRESENTATION
         await event_queue.enqueue_event(new_text_message(
             json.dumps(response, separators=(",", ":")),

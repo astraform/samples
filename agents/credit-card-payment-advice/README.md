@@ -40,6 +40,11 @@ The seeded statement belongs to this customer. The budget comes from the
 customer's own message. A customer may know their available amount even
 though the bank has no record of it.
 
+For an Astraform invocation, the agent passes the event time to its model
+in `readOnlyContext.logicalTimeUtc` and `readOnlyContext.logicalTimeEpochMs`.
+Seed the account at the launch time. If the bank returns a different time,
+the agent stops before asking the model for advice.
+
 The agent calls a configured model for its answer. In the
 [response](output.schema.json), `message` contains that final text while
 `statement`, `bankingContext` and `decision` reflect the retrieved records.
