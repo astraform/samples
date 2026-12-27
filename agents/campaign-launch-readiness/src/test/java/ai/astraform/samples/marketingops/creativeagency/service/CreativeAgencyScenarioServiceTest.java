@@ -59,11 +59,42 @@ class CreativeAgencyScenarioServiceTest {
                 new DeterministicCreativeAgencyResponseGenerator());
         assertThatThrownBy(() -> service.buildReply(new CreativeAgencyCommand("invalid-native", """
                 {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1",
+                 "logicalTimeEpochMs":1768465800000,
                  "request":{"instruction":"Escalate the external launch blocker.","facts":{}}}
                 """, Map.of("scenario", "launch-blocker"))))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(service.buildReply(command("legacy", "Escalate the external launch blocker.")).disposition())
                 .isEqualTo("ESCALATE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"logicalTimeEpochMs\":null,", "\"logicalTimeEpochMs\":true,",
+            "\"logicalTimeEpochMs\":\"1\",", "\"logicalTimeEpochMs\":1.0,", "\"logicalTimeEpochMs\":-1,",
+            "\"logicalTimeEpochMs\":253402300800000,", "\"logicalTimeEpochMs\":18446744073709551616,",
+            "\"logicalTimeEpochMs\":0,\"logicalTimeEpochMs\":1,"})
+    void invalidEnvelopeTimeFailsBeforeGenerationOrHistoryChanges(String timeField) {
+        var store = new CreativeAgencyConversationStore();
+        var service = new CreativeAgencyScenarioService(store, request -> {
+            throw new AssertionError("Invalid event must not reach the generator");
+        });
+        var command = new CreativeAgencyCommand("invalid-time", """
+                {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1",%s
+                 "request":{"instruction":"When is launch?",
+                    "facts":{"scenario":"launch-readiness","campaignKey":"winter","queueState":"active"}}}
+                """.formatted(timeField), Map.of("logicalTimeEpochMs", 0L));
+        assertThatThrownBy(() -> service.buildReply(command)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(store.get("invalid-time")).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"readOnlyContext", "logicalTimeEpochMs", "logicalTimeUtc"})
+    void campaignFactsCannotSupplyClockFields(String key) {
+        var command = new CreativeAgencyCommand("clock", """
+                {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1","logicalTimeEpochMs":0,
+                 "request":{"instruction":"When is launch?",
+                    "facts":{"scenario":"launch-readiness","campaignKey":"winter","queueState":"active","%s":123}}}
+                """.formatted(key), Map.of());
+        assertThatThrownBy(command::input).isInstanceOf(IllegalArgumentException.class);
     }
 
     private CreativeAgencyCommand nativeCommand(String queueState) {

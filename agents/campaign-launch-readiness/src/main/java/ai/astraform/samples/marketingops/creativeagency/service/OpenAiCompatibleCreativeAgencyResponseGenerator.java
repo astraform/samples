@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -134,18 +135,39 @@ public final class OpenAiCompatibleCreativeAgencyResponseGenerator implements Cr
         }
     }
 
+    private static void putMessage(ObjectNode target, String field, String role, Instant time, String text) {
+        if (time == null) {
+            target.put(field, text);
+            return;
+        }
+        target.putObject(field)
+                .put("role", role)
+                .put("logicalTimeUtc", time.toString())
+                .put("message", text);
+    }
+
     private ObjectNode buildRequest(GenerationRequest request) {
         ObjectNode context = objectMapper.createObjectNode();
+        if (request.logicalTime() != null) {
+            context.putObject("readOnlyContext")
+                    .put("logicalTimeEpochMs", request.logicalTime().toEpochMilli())
+                    .put("logicalTimeUtc", request.logicalTime().toString());
+        }
         if (request.requestedScenario() != null) {
             context.put("requestedScenario", request.requestedScenario().value());
         }
         if (request.previousScenario() != null) {
             context.put("previousScenario", request.previousScenario().value());
         }
-        context.put("latestUserInput", request.userInput());
+        putMessage(context, "latestUserInput", "customer", request.logicalTime(), request.userInput());
         context.set("observedFacts", objectMapper.valueToTree(request.facts()));
         context.put("followUp", request.followUp());
-        context.set("recentExchanges", objectMapper.valueToTree(request.recentExchanges()));
+        ArrayNode history = context.putArray("recentExchanges");
+        for (var exchange : request.recentExchanges()) {
+            ObjectNode pair = history.addObject();
+            putMessage(pair, "customerInput", "customer", exchange.logicalTime(), exchange.customerInput());
+            putMessage(pair, "agencyReply", "partner", exchange.logicalTime(), exchange.agencyReply());
+        }
 
         String serializedContext;
         try {
@@ -174,6 +196,11 @@ public final class OpenAiCompatibleCreativeAgencyResponseGenerator implements Cr
         ArrayNode messages = root.putArray("messages");
         messages.addObject().put("role", "system").put("content", """
                 You are the Creative Agency advising a campaign coordinator. This service provides advice only.
+                When present, readOnlyContext.logicalTimeUtc is the current simulated date and time for this
+                request. It is the same instant as readOnlyContext.logicalTimeEpochMs. Never use real time,
+                dates in customer messages or earlier records as the current time.
+                Each dated message carries its original logicalTimeUtc. Interpret relative dates such as
+                "today" using the time of that message, even when you read it on another day.
                 You can recommend practical next steps and which person or role should coordinate them.
                 A recommendation does not assign work or establish acceptance.
                 Treat a question about who should coordinate a task as a request for advice, not a request to assign work.

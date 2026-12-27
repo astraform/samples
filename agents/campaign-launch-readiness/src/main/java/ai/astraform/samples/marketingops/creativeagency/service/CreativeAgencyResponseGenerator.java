@@ -2,6 +2,7 @@ package ai.astraform.samples.marketingops.creativeagency.service;
 
 import ai.astraform.samples.marketingops.creativeagency.model.CreativeAgencyScenarioKey;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,6 +17,7 @@ public interface CreativeAgencyResponseGenerator {
             CreativeAgencyScenarioKey previousScenario,
             String userInput,
             Map<String, Object> facts,
+            Instant logicalTime,
             boolean followUp,
             List<CreativeAgencyConversationStore.Exchange> recentExchanges
     ) {

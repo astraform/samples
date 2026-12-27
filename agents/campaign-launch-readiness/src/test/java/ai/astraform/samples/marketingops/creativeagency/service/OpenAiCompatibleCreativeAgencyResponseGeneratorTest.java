@@ -35,6 +35,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
     private final AtomicInteger requestCount = new AtomicInteger();
     private final AtomicReference<String> receivedAuthorization = new AtomicReference<>();
     private final AtomicReference<JsonNode> receivedRequest = new AtomicReference<>();
+    private final AtomicReference<JsonNode> previousRequest = new AtomicReference<>();
     private HttpServer server;
 
     @BeforeEach
@@ -141,6 +142,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         CreativeAgencyScenarioService service = new CreativeAgencyScenarioService(store, generator(1));
         String envelope = """
                 {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1", "transportPadding":"%s",
+                 "logicalTimeEpochMs":1768465800000,
                  "request":{"instruction":"Should we approach the approver now or wait for review findings?",
                    "facts":{"scenario":"launch-readiness","campaignKey":"brand-refresh-social",
                      "queueState":"review_pending","optionalFinding":null,"detail":"%s"}}}
@@ -148,7 +150,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         var reply = service.buildReply(new CreativeAgencyCommand("native", envelope, Map.of()));
         JsonNode context = objectMapper.readTree(
                 receivedRequest.get().path("messages").get(1).path("content").stringValue());
-        assertThat(context.path("latestUserInput").stringValue()).contains("approver now");
+        assertThat(context.at("/latestUserInput/message").stringValue()).contains("approver now");
         assertThat(context.path("requestedScenario").stringValue()).isEqualTo("launch-blocker");
         assertThat(context.path("observedFacts").has("scenario")).isFalse();
         assertThat(context.path("observedFacts").path("detail").stringValue()).endsWith("final-context-fact");
@@ -168,6 +170,51 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
     }
 
     @Test
+    void agencyUsesTheEventClockAcrossRetriesAndMidnightWithoutInheritingTimeFromHistory() throws Exception {
+        var service = new CreativeAgencyScenarioService(new CreativeAgencyConversationStore(), generator(2));
+        var success = new StubResponse(200, completedDecision("requested-model", "launch-blocker", "AWAIT_REVIEW",
+                "The review is still pending.", List.of("Check the findings."), List.of()));
+        responses.add(new StubResponse(503, "{}"));
+        responses.add(success);
+        responses.add(success);
+        responses.add(success);
+        String envelope = """
+                {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1","logicalTimeEpochMs":%d,
+                 "request":{"instruction":"I thought it was 1 January. What is the review status?",
+                   "facts":{"scenario":"launch-readiness","campaignKey":"winter","queueState":"review_pending"}}}
+                """;
+        Map<String, Object> metadata = Map.of("logicalTimeEpochMs", 0L, "scenario", "launch-blocker");
+        var reply = service.buildReply(new CreativeAgencyCommand("clock", envelope.formatted(1771027199999L), metadata));
+        assertThat(requestCount).hasValue(2);
+        assertThat(previousRequest.get()).isEqualTo(receivedRequest.get());
+        JsonNode first = objectMapper.readTree(receivedRequest.get().at("/messages/1/content").stringValue());
+        assertThat(first.path("readOnlyContext")).isEqualTo(objectMapper.readTree("""
+                {"logicalTimeEpochMs":1771027199999,"logicalTimeUtc":"2026-02-13T23:59:59.999Z"}
+                """));
+
+        assertThat(first.path("latestUserInput")).isEqualTo(objectMapper.readTree("""
+                {"role":"customer","logicalTimeUtc":"2026-02-13T23:59:59.999Z",
+                 "message":"I thought it was 1 January. What is the review status?"}
+                """));
+        service.buildReply(new CreativeAgencyCommand("clock", envelope.formatted(1771027200000L), metadata));
+        JsonNode next = objectMapper.readTree(receivedRequest.get().at("/messages/1/content").stringValue());
+        assertThat(next.path("recentExchanges")).hasSize(1);
+        assertThat(next.at("/recentExchanges/0/customerInput")).isEqualTo(first.path("latestUserInput"));
+        assertThat(next.at("/recentExchanges/0/agencyReply")).isEqualTo(objectMapper.valueToTree(Map.of(
+                "role", "partner", "logicalTimeUtc", "2026-02-13T23:59:59.999Z", "message", reply.responseText())));
+        assertThat(next.at("/latestUserInput/logicalTimeUtc").stringValue()).isEqualTo("2026-02-14T00:00:00Z");
+        assertThat(next.path("readOnlyContext")).isEqualTo(objectMapper.readTree("""
+                {"logicalTimeEpochMs":1771027200000,"logicalTimeUtc":"2026-02-14T00:00:00Z"}
+                """));
+
+        service.buildReply(new CreativeAgencyCommand("clock", "Any news?", metadata));
+        JsonNode standalone = objectMapper.readTree(receivedRequest.get().at("/messages/1/content").stringValue());
+        assertThat(standalone.has("readOnlyContext")).isFalse();
+        assertThat(standalone.path("latestUserInput").stringValue()).isEqualTo("Any news?");
+        assertThat(standalone.at("/recentExchanges/1/customerInput")).isEqualTo(next.path("latestUserInput"));
+    }
+
+    @Test
     void keepsDocumentRightsAndActionEvidenceDistinctInTheActualModelRequest() throws Exception {
         responses.add(new StubResponse(200, completedDecision("requested-model", "launch-blocker", "AWAIT_REVIEW",
                 "Responsibility for the document is known; permission and approval remain unknown.",
@@ -182,16 +229,17 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         facts.put("confirmedDeliveryDate", null);
         var history = new CreativeAgencyConversationStore.Exchange(
                 "Please escalate to the supplier.",
-                "I can advise but cannot contact the supplier. The escalation owner and delivery date are unknown.");
+                "I can advise but cannot contact the supplier. The escalation owner and delivery date are unknown.", null);
         String latestInput = "I do not know the escalation owner or delivery date. I requested the document earlier; please escalate it.";
         var result = generator(1).generate(new CreativeAgencyResponseGenerator.GenerationRequest(
                 CreativeAgencyScenarioKey.LAUNCH_BLOCKER, CreativeAgencyScenarioKey.LAUNCH_BLOCKER,
-                latestInput, facts, true, List.of(history)));
+                latestInput, facts, null, true, List.of(history)));
 
         JsonNode wire = receivedRequest.get();
         JsonNode context = objectMapper.readTree(wire.path("messages").get(1).path("content").stringValue());
         assertThat(context.path("observedFacts")).isEqualTo(objectMapper.valueToTree(facts));
-        assertThat(context.path("recentExchanges")).isEqualTo(objectMapper.valueToTree(List.of(history)));
+        assertThat(context.path("recentExchanges")).isEqualTo(objectMapper.valueToTree(List.of(Map.of(
+                "customerInput", history.customerInput(), "agencyReply", history.agencyReply()))));
         assertThat(context.path("latestUserInput").stringValue()).isEqualTo(latestInput);
         assertThat(context.has("authoritativeDecision")).isFalse();
         assertThat(result.disposition()).isEqualTo("AWAIT_REVIEW");
@@ -205,6 +253,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         var service = new CreativeAgencyScenarioService(store, generator(2));
         var command = new CreativeAgencyCommand("launch", """
                 {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1",
+                 "logicalTimeEpochMs":1768465800000,
                  "request":{"instruction":"Does the missing document prevent launch?",
                    "facts":{"scenario":"launch-readiness","campaignKey":"spring",
                      "queueState":"blocked","reviewSummary":"Approval requires the supplier's document."}}}
@@ -238,7 +287,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
                 summary, steps, List.of())));
         var result = generator(1).generate(new CreativeAgencyResponseGenerator.GenerationRequest(
                 CreativeAgencyScenarioKey.LAUNCH_BLOCKER, null, "Is it illegal to launch?",
-                Map.of("queueState", "blocked", "reviewSummary", "Supplier licence missing."), false, List.of()));
+                Map.of("queueState", "blocked", "reviewSummary", "Supplier licence missing."), null, false, List.of()));
 
         assertThat(result.disposition()).isEqualTo("ESCALATE");
         assertThat(result.summary()).isEqualTo(summary);
@@ -271,6 +320,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         var service = new CreativeAgencyScenarioService(store, generator(1));
         ObjectNode envelope = objectMapper.createObjectNode();
         envelope.put("schemaVersion", "astraform.isolated-event-a2a-invocation.v1");
+        envelope.put("logicalTimeEpochMs", 1768465800000L);
         ObjectNode request = envelope.putObject("request");
         request.put("instruction", instruction);
         request.putObject("facts")
@@ -290,9 +340,9 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         JsonNode context = objectMapper.readTree(
                 receivedRequest.get().path("messages").get(1).path("content").stringValue());
         JsonNode retainedExchange = context.path("recentExchanges").get(0);
-        assertThat(retainedExchange.path("customerInput").stringValue()).isEqualTo(firstCommand.input().instruction());
-        assertThat(retainedExchange.path("agencyReply").stringValue()).isEqualTo(firstReply.responseText());
-        assertThat(context.path("latestUserInput").stringValue()).isEqualTo(followUp);
+        assertThat(retainedExchange.at("/customerInput/message").stringValue()).isEqualTo(firstCommand.input().instruction());
+        assertThat(retainedExchange.at("/agencyReply/message").stringValue()).isEqualTo(firstReply.responseText());
+        assertThat(context.at("/latestUserInput/message").stringValue()).isEqualTo(followUp);
     }
 
     @Test
@@ -305,6 +355,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         var service = new CreativeAgencyScenarioService(store, generator(2));
         var reply = service.buildReply(new CreativeAgencyCommand("unrepaired-model-output", """
                 {"schemaVersion":"astraform.isolated-event-a2a-invocation.v1",
+                 "logicalTimeEpochMs":1768465800000,
                  "request":{"instruction":"What should we do about the missing document?",
                    "facts":{"scenario":"launch-blocker","campaignKey":"asset-review-campaign",
                      "queueState":"blocked","reviewSummary":"The supplier is responsible for the missing document; ownership, permission and completed work are unknown."}}}
@@ -324,7 +375,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
         responses.add(new StubResponse(200, completedDecision("requested-model", "creative-rework", "REVISE",
                 "Revise the headline.", List.of("Provide an alternate headline."), List.of())));
         var result = generator(1).generate(new CreativeAgencyResponseGenerator.GenerationRequest(
-                null, CreativeAgencyScenarioKey.ASSET_REVIEW, "Now revise the headline.", Map.of(), true, List.of()));
+                null, CreativeAgencyScenarioKey.ASSET_REVIEW, "Now revise the headline.", Map.of(), null, true, List.of()));
         assertThat(result.scenario()).isEqualTo(CreativeAgencyScenarioKey.CREATIVE_REWORK);
     }
 
@@ -540,7 +591,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
                 CreativeAgencyScenarioKey.ASSET_REVIEW,
                 null,
                 "Review this guaranteed claim before launch.",
-                Map.of(), false,
+                Map.of(), null, false,
                 List.of());
     }
 
@@ -608,7 +659,7 @@ class OpenAiCompatibleCreativeAgencyResponseGeneratorTest {
     private void handle(HttpExchange exchange) throws IOException {
         requestCount.incrementAndGet();
         receivedAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
-        receivedRequest.set(objectMapper.readTree(exchange.getRequestBody()));
+        previousRequest.set(receivedRequest.getAndSet(objectMapper.readTree(exchange.getRequestBody())));
         StubResponse response = responses.removeFirst();
         if (response.delayMillis() > 0) {
             try {

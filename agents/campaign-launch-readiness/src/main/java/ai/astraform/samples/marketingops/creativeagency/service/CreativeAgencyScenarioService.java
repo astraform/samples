@@ -71,11 +71,12 @@ public class CreativeAgencyScenarioService {
                         existing == null ? null : existing.scenario(),
                         input.instruction(),
                         input.facts(),
+                        input.logicalTime(),
                         existing != null && existing.turnCount() > 0,
                         existing == null ? List.of() : existing.recentExchanges()));
         String response = renderResponse(generated, input.facts().isEmpty());
         CreativeAgencyConversationStore.Snapshot snapshot = conversationStore.record(
-                contextId, generated.scenario(), input.instruction(), response);
+                contextId, generated.scenario(), input.instruction(), response, input.logicalTime());
 
         log.info("Creative agency response handled: scenario='{}', disposition='{}', turnCount={}, followUp={}, generationProvider='{}', decisionSource='{}'",
                 generated.scenario().value(), generated.disposition(), snapshot.turnCount(), snapshot.followUp(),

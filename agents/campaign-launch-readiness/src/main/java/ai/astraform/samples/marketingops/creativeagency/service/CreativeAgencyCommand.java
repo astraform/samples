@@ -1,6 +1,7 @@
 package ai.astraform.samples.marketingops.creativeagency.service;
 
 import ai.astraform.samples.marketingops.creativeagency.model.CreativeAgencyScenarioKey;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,6 +25,7 @@ public record CreativeAgencyCommand(
     private static final Set<String> QUEUE_STATES = Set.of("review_pending", "blocked", "active", "clear");
     private static final int MAX_INPUT_CHARACTERS = 8_000;
     private static final int MAX_FACTS_CHARACTERS = 16_000;
+    private static final long MAX_EVENT_TIME_MS = 253_402_300_799_999L;
 
     public CreativeAgencyCommand {
         contextId = contextId == null ? "" : contextId;
@@ -46,8 +48,16 @@ public record CreativeAgencyCommand(
         }
         if (envelope != null && "astraform.isolated-event-a2a-invocation.v1"
                 .equals(envelope.path("schemaVersion").asString())) {
+            JsonNode time = envelope.path("logicalTimeEpochMs");
+            if (!time.isIntegralNumber() || !time.canConvertToLong()
+                    || time.longValue() < 0 || time.longValue() > MAX_EVENT_TIME_MS) {
+                throw new IllegalArgumentException("Native marketing request requires a valid logicalTimeEpochMs");
+            }
             JsonNode request = envelope.path("request");
             JsonNode facts = request.path("facts");
+            if (facts.has("readOnlyContext") || facts.has("logicalTimeEpochMs") || facts.has("logicalTimeUtc")) {
+                throw new IllegalArgumentException("Campaign facts cannot supply the simulation clock");
+            }
             JsonNode campaignKey = facts.path("campaignKey");
             JsonNode queueState = facts.path("queueState");
             if (!facts.isObject() || !facts.path("scenario").isString()
@@ -66,13 +76,14 @@ public record CreativeAgencyCommand(
             Map<String, Object> values = JSON.convertValue(facts, Map.class);
             // The selector routes the enquiry. Only business observations go to the agency as facts.
             values.remove("scenario");
-            return new Input(CreativeAgencyScenarioKey.LAUNCH_BLOCKER, instruction, values);
+            return new Input(CreativeAgencyScenarioKey.LAUNCH_BLOCKER, instruction, values,
+                    Instant.ofEpochMilli(time.longValue()));
         }
         Object requested = metadata.get("scenario");
         CreativeAgencyScenarioKey scenario = requested == null ? null
                 : CreativeAgencyScenarioKey.fromValue(String.valueOf(requested)).orElseThrow(
                         () -> new IllegalArgumentException("Unknown creative agency scenario"));
-        return new Input(scenario, checkedInput(userInput), Map.of());
+        return new Input(scenario, checkedInput(userInput), Map.of(), null);
     }
 
     private static String checkedInput(String value) {
@@ -83,7 +94,8 @@ public record CreativeAgencyCommand(
         return input;
     }
 
-    public record Input(CreativeAgencyScenarioKey requestedScenario, String instruction, Map<String, Object> facts) {
+    public record Input(CreativeAgencyScenarioKey requestedScenario, String instruction, Map<String, Object> facts,
+                        Instant logicalTime) {
         public Input {
             facts = Collections.unmodifiableMap(new LinkedHashMap<>(facts));
         }
